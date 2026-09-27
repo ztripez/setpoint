@@ -9,7 +9,10 @@ use setpoint_media::Library;
 const USAGE: &str = "setpoint-media <state-directory> add <source> <file-name>\n\
     setpoint-media <state-directory> set <uid> <source> <file-name>\n\
     setpoint-media <state-directory> delete <uid>\n\
-    setpoint-media <state-directory> show|jobs|run";
+    setpoint-media <state-directory> probe <item-uid>\n\
+    setpoint-media <state-directory> unprobe <probe-uid>\n\
+    setpoint-media <state-directory> show|jobs|probes\n\
+    setpoint-media <state-directory> run [ffprobe-executable]";
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -46,7 +49,24 @@ async fn main() -> anyhow::Result<()> {
         ("delete", [uid]) => library.delete(ResourceId::parse_str(uid)?).await?,
         ("show", []) => println!("{}", serde_json::to_string_pretty(&library.items().await?)?),
         ("jobs", []) => println!("{}", serde_json::to_string_pretty(&library.jobs().await?)?),
-        ("run", []) => {
+        ("probe", [uid]) => println!(
+            "{}",
+            library
+                .probe(ResourceId::parse_str(uid)?)
+                .await?
+                .metadata
+                .uid
+        ),
+        ("unprobe", [uid]) => library.unprobe(ResourceId::parse_str(uid)?).await?,
+        ("probes", []) => println!(
+            "{}",
+            serde_json::to_string_pretty(&library.probes().await?)?
+        ),
+        ("run", [] | [_]) => {
+            let library = match arguments.first() {
+                Some(program) => library.with_ffprobe(program),
+                None => library,
+            };
             let stop = CancellationToken::new();
             let running = library.run(stop.clone());
             tokio::pin!(running);

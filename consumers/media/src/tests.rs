@@ -6,7 +6,7 @@ use tokio::{fs, io::AsyncWriteExt};
 
 use super::*;
 
-async fn item_step(library: &Library, uid: ResourceId) -> anyhow::Result<()> {
+pub(super) async fn item_step(library: &Library, uid: ResourceId) -> anyhow::Result<()> {
     item::ItemController {
         jobs: library.jobs.clone(),
         files: library.files.clone(),
@@ -35,7 +35,7 @@ async fn job_step(library: &Library, uid: ResourceId) -> Result<(), Error> {
     Ok(())
 }
 
-async fn create_job(library: &Library, uid: ResourceId) -> anyhow::Result<ResourceId> {
+pub(super) async fn create_job(library: &Library, uid: ResourceId) -> anyhow::Result<ResourceId> {
     item_step(library, uid).await?;
     item_step(library, uid).await?;
     Ok(only_job(library).await?.metadata.uid)
@@ -47,7 +47,10 @@ async fn only_job(library: &Library) -> anyhow::Result<Resource<ImportJob>> {
     jobs.into_iter().next().context("job")
 }
 
-async fn finish_job(directory: &Path, uid: ResourceId) -> anyhow::Result<Resource<ImportJob>> {
+pub(super) async fn finish_job(
+    directory: &Path,
+    uid: ResourceId,
+) -> anyhow::Result<Resource<ImportJob>> {
     // Every step opens fresh connections and reconstructs state from SQLite.
     for _ in 0..12 {
         let library = Library::open(directory).await?;

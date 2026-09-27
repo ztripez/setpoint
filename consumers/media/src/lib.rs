@@ -3,23 +3,35 @@
 //! Run one logical runtime per state directory. Sources remain application-external;
 //! the state directory and imported files are exclusively managed by this consumer.
 
+mod ffprobe;
 mod files;
 mod item;
 mod job;
 mod model;
+mod probe;
 
-use std::{path::Path, sync::Arc};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use setpoint::{
     CancellationToken, Controller, Mutation, Resource, ResourceId, Runtime, RuntimeError,
     SqliteStore, Store, StoreError,
 };
 
+pub use ffprobe::{
+    ContainerMetadata, Ffprobe, MediaMetadata, ProbeError, ProbeVersion, StreamMetadata,
+};
 pub use model::{ImportJob, ImportPhase, ImportStatus, MediaItem, MediaStatus, SourceStamp};
+pub use probe::{MediaProbe, ProbeInput, ProbeStatus};
 
 /// Consumer failures, preserving storage and filesystem error sources.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    /// The metadata provider failed or returned invalid output.
+    #[error(transparent)]
+    Probe(#[from] ProbeError),
     /// A resource read, mutation, or database operation failed.
     #[error(transparent)]
     Store(#[from] StoreError),
@@ -39,6 +51,8 @@ pub enum Error {
 pub struct Library {
     items: Arc<SqliteStore<MediaItem>>,
     jobs: Arc<SqliteStore<ImportJob>>,
+    probes: Arc<SqliteStore<MediaProbe>>,
+    provider: Ffprobe,
     files: files::LibraryFiles,
 }
 
@@ -52,8 +66,57 @@ impl Library {
         Ok(Self {
             items: Arc::new(SqliteStore::open(&database).await?),
             jobs: Arc::new(SqliteStore::open(&database).await?),
+            probes: Arc::new(SqliteStore::open(&database).await?),
+            provider: Ffprobe::default(),
             files,
         })
+    }
+
+    /// Choose the local ffprobe executable used by this library's runtime.
+    #[must_use]
+    pub fn with_ffprobe(mut self, program: impl Into<PathBuf>) -> Self {
+        self.provider = Ffprobe::new(program);
+        self
+    }
+
+    /// Create a durable request to keep metadata current for an item.
+    ///
+    /// Returns the independent request UUID. The runtime may begin before import
+    /// completes. Repeated calls create independent requests.
+    /// # Errors
+    /// Returns missing/deleting item or storage errors.
+    pub async fn probe(&self, item: ResourceId) -> Result<Resource<MediaProbe>, Error> {
+        let current = self
+            .items
+            .get(item)
+            .await?
+            .ok_or(StoreError::NotFound(item))?;
+        if current.metadata.deletion_timestamp.is_some() {
+            return Err(StoreError::Deleting(item).into());
+        }
+        Ok(self.probes.create(MediaProbe { item }, None).await?)
+    }
+
+    /// Read metadata requests and their current progress, observations, or diagnostics.
+    /// # Errors
+    /// Returns storage or decoding errors.
+    pub async fn probes(&self) -> Result<Vec<Resource<MediaProbe>>, Error> {
+        Ok(self.probes.list().await?)
+    }
+
+    /// Cancel a metadata request; imports and source files are unaffected.
+    /// # Errors
+    /// Returns missing-request, revision conflict, or storage errors.
+    pub async fn unprobe(&self, uid: ResourceId) -> Result<(), Error> {
+        let current = self
+            .probes
+            .get(uid)
+            .await?
+            .ok_or(StoreError::NotFound(uid))?;
+        self.probes
+            .mutate(uid, current.metadata.revision, Mutation::Delete)
+            .await?;
+        Ok(())
     }
 
     /// Request an import. Relative source paths are resolved at this call.
@@ -119,7 +182,7 @@ impl Library {
         Ok(self.jobs.list().await?)
     }
 
-    /// Run both controllers until cancellation, then drain active steps.
+    /// Run import, item, and metadata controllers until cancellation, then drain steps.
     ///
     /// Only one call may be active for a given state directory across all processes.
     /// # Errors
@@ -145,6 +208,20 @@ impl Library {
                 files: self.files.clone(),
             },
         ))?;
+        runtime.register(
+            Controller::new(
+                "media-probes",
+                self.probes.clone(),
+                probe::ProbeController {
+                    items: self.items.clone(),
+                    jobs: self.jobs.clone(),
+                    files: self.files.clone(),
+                    provider: self.provider.clone(),
+                },
+            )
+            .watches_all(self.items.watch().await?)
+            .watches_all(self.jobs.watch().await?),
+        )?;
         runtime.run(shutdown).await?;
         Ok(())
     }
@@ -152,3 +229,6 @@ impl Library {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod probe_tests;

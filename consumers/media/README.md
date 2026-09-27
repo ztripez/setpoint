@@ -1,6 +1,6 @@
 # Local media consumer
 
-`setpoint-media` is the first application consumer of Setpoint. It keeps local source files imported into a managed library using two resource kinds and two controllers. It treats file contents as opaque bytes: this slice does not identify media, fetch metadata, download from providers, or transcode.
+`setpoint-media` is the first application consumer of Setpoint. It keeps local source files imported into a managed library through item and import-job controllers. An optional durable probe request asks a third controller to extract local container, stream, and embedded-tag metadata with ffprobe. Importing itself treats contents as opaque bytes; it does not require ffprobe.
 
 The application is a separate Cargo package and depends only on Setpoint's public API. All media types, relationships, paths, and import rules live here.
 
@@ -38,6 +38,26 @@ cargo run --quiet --locked -p setpoint-media -- "$state_dir" delete "$item_id"
 
 The directory contains `state.sqlite` and `files/<job-uuid>/<file-name>`. Filenames contain no directory components. Each job has its own directory, so separate items may use the same filename. Sources must be regular files outside the state directory and remain available for repair. Importing copies the source; it never moves or deletes it.
 
+## Local metadata provider
+
+Install ffprobe from your FFmpeg distribution to use metadata requests. With the runtime active:
+
+```sh
+probe_id=$(cargo run --quiet --locked -p setpoint-media -- "$state_dir" probe "$item_id")
+cargo run --quiet --locked -p setpoint-media -- "$state_dir" probes
+
+# Remove the metadata request while retaining the import.
+cargo run --quiet --locked -p setpoint-media -- "$state_dir" unprobe "$probe_id"
+```
+
+`probe` returns a new request UUID. Each invocation creates an independent request, which waits for a completed import and keeps its metadata current. `probes` reports `pending`, `waiting`, `running`, `ready`, or `blocked`. Ready metadata includes the provider version, container format and duration, stream types/codecs/dimensions/audio properties, and embedded container/stream tags. Unsupported or absent fields remain absent; provider duration and sample-rate strings are preserved.
+
+The default executable is `ffprobe` on PATH. Select another with `run /path/to/ffprobe`, or `Library::with_ffprobe` when embedding the consumer. A missing executable, unsupported input, malformed response, or provider failure becomes a visible blocked request and retries with backoff; it does not invalidate an otherwise completed file import. During retries the last failure remains visible. Fix the executable or input and the existing request can recover.
+
+Probe requests and observations are stored in SQLite. An interrupted `running` request repeats the read-only inspection after restart. Ready metadata is cached against the item generation, import job, and published file's length/mtime; unchanged input does not launch another subprocess, even after restart. Changing only the executable does not invalidate that cache; create a new request to intentionally reprobe. The controller checks current intent and the file before and after inspection and discards results when they differ. Requests are removed once their item is deleting or absent, including on startup. Cancelling a request discards any in-flight result; an already-running inspection may finish before its deadline. Dropping the runtime kills its active provider subprocesses.
+
+The adapter invokes ffprobe with an argument array, closed stdin, a 15-second deadline, a 4 MiB JSON limit, and a 64 KiB diagnostic limit. Timeout and output-limit errors kill and reap the subprocess. It permits only file protocols and requires valid UTF-8 metadata rather than accepting replacement strings. These process controls are not an OS sandbox, and abrupt termination of the entire host process does not guarantee termination of an external child on every OS. The provider options follow the official [ffprobe documentation](https://ffmpeg.org/ffprobe.html) and [protocol whitelist documentation](https://ffmpeg.org/ffmpeg-protocols.html#Protocol-Options).
+
 ## Stored work and recovery
 
 ```mermaid
@@ -64,8 +84,10 @@ Deletion removes only the job's known staging and output files, then its empty d
 
 The consumer tests cover reopened SQLite checkpoints, uncheckpointed writes, interrupted publication and cleanup, stale job adoption, changed intent during a copy, changed sources, empty files, lost staging with an older output, visible cleanup failures, invalid paths, and symlink rejection. A live two-controller test covers source disappearance/recovery, external output deletion, source updates, and finalization.
 
+Provider tests use actual ffmpeg-generated audio and ffprobe, plus controlled subprocesses for failures, malformed/oversized output, timeouts, and cancellation. Controller tests cover import readiness, stale results, interrupted requests, cached observations after reopening SQLite, source/intent changes, deletion, and retry backoff. Running the consumer suite requires `ffmpeg` and `ffprobe` on PATH; CI installs FFmpeg before workspace checks.
+
 A CLI smoke run on 2026-09-27 imported a generated 128 MiB file, killed the runtime with SIGKILL after observing a 2 MiB checkpoint, and restarted it. The completed file's SHA-256 matched the source. It then changed intent while offline, verified generation 2 and removal of the previous output, deleted the item, and confirmed cleanup retained the source. Both graceful shutdowns exited successfully. This was a manual process test, separate from the automated suite.
 
 Source change detection uses length and modification time, not content hashes. Same-size modifications that preserve timestamps, and same-size corruption of published files, are not detected. Source writers are not locked; continuously changing input may never converge. The output rename and SQLite status update are separate operations. Tests establish selected process-recovery behavior, not power-loss guarantees or filesystem-wide transactions.
 
-Resource listing and related wakeups scan the small local collection. There is no provider API, network downloader, indexer, playback interface, distributed runtime, package loader, or OCI dependency in this slice. The next consumer increment should add a concrete metadata or acquisition provider using the same resource boundaries.
+Resource listing and related wakeups scan the small local collection. There is no network metadata lookup, downloader, indexer, playback interface, distributed runtime, package loader, or OCI dependency in this slice. Local probing is a concrete application adapter; no generic plugin or provider framework is required by it.

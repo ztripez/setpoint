@@ -160,13 +160,15 @@ cargo run --locked -p setpoint-media -- /path/to/state add /path/to/source.flac 
 cargo run --locked -p setpoint-media -- /path/to/state run
 ```
 
-Use `show` for item status and `jobs` for copy progress. See the consumer README for editing intent, deleting imports, and current limits.
+Use `show` for item status and `jobs` for copy progress. Optional `probe <item-uid>` requests use local ffprobe to extract metadata; `probes` reports their results and failures. See the consumer README for editing intent, deleting imports, and provider requirements.
 
 ## Future package distribution
 
 Future extension distribution is tracked in the [package-layer direction](docs/package-layer.md). OCI artifacts are a candidate to evaluate with `oci-client` and `oci-spec` when that layer is designed. Package and distribution concerns stay above the core/kernel; this MVP adds no OCI dependency or extension loader.
 
 ## Development and evidence
+
+Workspace consumer tests require `ffmpeg` and `ffprobe` on PATH; core-only tests do not.
 
 ```sh
 cargo fmt --all -- --check
