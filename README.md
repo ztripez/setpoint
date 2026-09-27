@@ -1,0 +1,159 @@
+# Setpoint
+
+Setpoint is an embeddable Rust control plane for desired state, observed state, and continuous reconciliation. Applications define typed resources and controllers; Setpoint provides lifecycle, storage, scheduling, and notifications.
+
+This is the 0.1 MVP implementation of the [original design draft](docs/design-draft.md). It has no Kubernetes dependency. It is one crate with separate modules and an optional `sqlite` feature. Publishing is disabled pending a release and license decision.
+
+## What is implemented
+
+- Typed specs and status payloads, UUID identities, conditions, and structured events.
+- Independent spec/status mutations with optimistic revision checks.
+- Explicit finalizers, deletion intent, and physical deletion after cleanup.
+- Memory storage and durable SQLite storage with the same resource transition rules.
+- Bounded watches with explicit resync after lag; cross-connection SQLite notifications.
+- Named controllers, dependency watches, a deduplicated queue, and bounded concurrency.
+- Immediate and delayed requeue, configurable error policy, and exponential backoff.
+- Persistent delayed work, startup recovery, periodic revision scans, and graceful shutdown.
+- `tracing` spans/events for reconciliation duration, count, errors, retries, deadlines, and queue depth.
+
+## Use in an application
+
+```toml
+[dependencies]
+setpoint = { path = "/path/to/setpoint", features = ["sqlite"] }
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+```
+
+The status envelope supplies `observed_generation` and `conditions`; `ResourceSpec::Status` is the application's typed payload inside `status.data`.
+
+```rust,no_run
+use std::sync::Arc;
+use serde::{Deserialize, Serialize};
+use setpoint::{
+    async_trait, Action, CancellationToken, Controller, MemoryStore, Mutation,
+    Reconciler, Resource, ResourceSpec, Runtime, Store, StoreError,
+};
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Setting { value: u32 }
+
+impl ResourceSpec for Setting {
+    const KIND: &'static str = "Setting";
+    type Status = u32;
+}
+
+struct Observe;
+
+#[async_trait]
+impl Reconciler<Setting> for Observe {
+    type Error = StoreError;
+
+    async fn reconcile(
+        &self,
+        mut resource: Resource<Setting>,
+        store: Arc<dyn Store<Setting>>,
+    ) -> Result<Action, StoreError> {
+        resource.status.data = resource.spec.value;
+        resource.status.observed_generation = resource.metadata.generation;
+        store.mutate(
+            resource.metadata.uid,
+            resource.metadata.revision,
+            Mutation::Status(resource.status),
+        ).await?;
+        Ok(Action::AwaitChange)
+    }
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let store = Arc::new(MemoryStore::<Setting>::new()?);
+    store.create(Setting { value: 42 }, None).await?;
+    let mut runtime = Runtime::new();
+    runtime.register(Controller::new("observe", store, Observe))?;
+    let shutdown = CancellationToken::new();
+    // Keep a clone in the application's shutdown handler and call cancel().
+    runtime.run(shutdown).await?;
+    Ok(())
+}
+```
+
+Use `SqliteStore::<Setting>::open(path).await?` in place of `MemoryStore::new()` for durability. Each kind has its own typed handle; multiple kinds can share a database. Stable kind names and compatible payload schemas are the application's responsibility.
+
+`Controller::watches(related_store.watch().await?, mapper)` adds a dependency watch. The mapper receives kind/UID references, including deleted identities, and returns primary resource IDs. Resyncs of a related watch requeue all primaries. There is no automatic ownership graph or cascading deletion.
+
+## Mutation and scheduling contract
+
+| Operation | Generation | Revision | Lifecycle |
+| --- | --- | --- | --- |
+| Create | 1 | 1 | Fresh UUID, empty finalizers, default status |
+| Change spec | +1 | +1 | Rejected once deletion starts |
+| Change status | Unchanged | +1 | Allowed during deletion |
+| Add/remove finalizer | Unchanged | +1 if changed | New finalizers rejected during deletion |
+| Request deletion | Unchanged | +1 if retained | Removed immediately without finalizers |
+| Remove last finalizer during deletion | — | — | Physically removed; schedules cascade, events remain |
+| Identical write | Unchanged | Unchanged | Still checks the expected revision; emits no notification |
+
+All mutations use `Store::mutate(uid, expected_revision, Mutation::...)`. A conflict requires a fresh read. Status replacement is scoped independently of spec but still uses the resource revision, preventing lost updates between writers. Names are display labels, not unique keys.
+
+The scheduler keeps the earliest outstanding deadline for each resource. A controller/resource pair never runs concurrently inside one logical runtime. A change during a reconcile keeps another pass pending. Each pass rereads the store.
+
+`AwaitChange` stops timer retries, `RequeueNow` schedules another pass, and `RequeueAfter` sets a deadline that new state can preempt. Override `Reconciler::error_policy` for fixed delay, immediate retry, or waiting for change. The default doubles from one second to a 60-second cap and resets on success.
+
+SQLite stores delayed work by controller, resource, and revision. Startup lists every resource: matching saved revisions retain their deadline; changed revisions and resources without a saved deadline run immediately. An in-flight attempt leaves its old due record until completion, so a restart retries unfinished work. In-memory stores have the same semantics while the store handle survives, but do not survive process exit.
+
+Graceful cancellation stops dispatch and waits for active reconciliations to finish and save their schedules. Store/watch failures and task panics are returned, and peer controllers are stopped. Applications decide whether to restart the runtime. Reconcilers must return for graceful shutdown to complete; dropping the runtime future aborts tasks.
+
+## `FileReplica` demonstration
+
+This example owns its destination files, records cleanup obligations before creating them, periodically verifies contents, and repairs external deletions. Use dedicated source and destination files with no shared ownership, symlink aliases, or hard-link aliases. Destination parent directories must already exist. It copies whole files in memory and repairs interrupted writes on a subsequent pass; it is not an atomic file publication or large-file transfer implementation.
+
+From the repository root:
+
+```sh
+cargo build --locked --features sqlite --example file_replica
+demo_dir=$(mktemp -d)
+printf 'hello\n' > "$demo_dir/source.txt"
+replica_id=$(cargo run --quiet --locked --features sqlite --example file_replica -- \
+  "$demo_dir/state.sqlite" create "$demo_dir/source.txt" "$demo_dir/copy.txt")
+cargo run --quiet --locked --features sqlite --example file_replica -- \
+  "$demo_dir/state.sqlite" run
+```
+
+Leave `run` active and use another terminal, setting `demo_dir` and `replica_id` to the values from the first terminal:
+
+```sh
+# Remove the destination and observe it being restored within the polling interval.
+rm "$demo_dir/copy.txt"
+
+# Change desired state; the old destination is cleaned and the new one appears.
+cargo run --quiet --locked --features sqlite --example file_replica -- \
+  "$demo_dir/state.sqlite" set "$replica_id" "$demo_dir/source.txt" "$demo_dir/moved.txt"
+
+# Inspect state, then request deletion and let the finalizer clean the file.
+cargo run --quiet --locked --features sqlite --example file_replica -- \
+  "$demo_dir/state.sqlite" show
+cargo run --quiet --locked --features sqlite --example file_replica -- \
+  "$demo_dir/state.sqlite" delete "$replica_id"
+```
+
+Stop with Ctrl-C and restart `run` at any point. Resource state, pending cleanup, event history, and schedules remain in SQLite. File and resource operations are not one atomic transaction; the controller's durable path records make repetition safe.
+
+## Future package distribution
+
+Future extension distribution is tracked in the [package-layer direction](docs/package-layer.md). OCI artifacts are a candidate to evaluate with `oci-client` and `oci-spec` when that layer is designed. Package and distribution concerns stay above the core/kernel; this MVP adds no OCI dependency or extension loader.
+
+## Development and evidence
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --locked --all-targets --all-features -- -D warnings
+cargo clippy --locked --all-targets --no-default-features -- -D warnings
+cargo test --locked --all-features
+cargo test --locked --no-default-features
+RUSTDOCFLAGS='-D warnings' cargo doc --locked --all-features --no-deps
+```
+
+Tests exercise the shared store contract, concurrent writes, watch lag, cross-connection notifications, deadlines, backoff, dependency wakeups, and shutdown. The `FileReplica` suite verifies live convergence and launches fresh OS processes between persisted lifecycle steps. Partial writes and unlink-before-checkpoint windows are also exercised. This is not exhaustive power-loss testing or distributed-controller validation.
+
+See [implementation decisions and upstream references](docs/implementation.md). SQLite uses a dedicated database, WAL, FULL synchronous commits, and foreign-key cleanup. All database operations run off async worker threads. List/event queries are currently unpaginated, events have no automatic retention, and application payload migrations remain application-owned. No distributed locks, leases, leader election, network service, or metrics exporter are included.

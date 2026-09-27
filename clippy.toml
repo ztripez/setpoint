@@ -1,0 +1,4 @@
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+# SQLite is a product name, not a Rust identifier requiring code formatting.
+doc-valid-idents = ["SQLite", ".."]

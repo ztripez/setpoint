@@ -1,0 +1,47 @@
+[package]
+name = "setpoint"
+version = "0.1.0"
+edition = "2024"
+description = "An embeddable control plane for desired state and continuous reconciliation"
+publish = false
+
+[features]
+default = []
+sqlite = ["dep:rusqlite"]
+
+[dependencies]
+async-stream = "0.3"
+async-trait = "0.1"
+chrono = { version = "0.4", features = ["serde"] }
+futures = "0.3"
+rusqlite = { version = "0.40.2", features = ["bundled"], optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1.53.1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+tracing = "0.1"
+uuid = { version = "1", features = ["v4", "serde"] }
+
+[dev-dependencies]
+anyhow = "1"
+tempfile = "3"
+tokio = { version = "1.53.1", features = ["fs", "signal", "test-util"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[[example]]
+name = "file_replica"
+required-features = ["sqlite"]
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+# Public API names are intentionally descriptive when imported alone.
+module_name_repetitions = "allow"
+# Getters and constructors follow normal Rust return-value conventions.
+must_use_candidate = "allow"

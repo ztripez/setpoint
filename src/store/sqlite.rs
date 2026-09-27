@@ -1,0 +1,295 @@
+use std::{
+    marker::PhantomData,
+    path::Path,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+use async_trait::async_trait;
+use futures::StreamExt;
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use tokio::sync::broadcast;
+
+use super::{
+    Mutation, Schedule, Store, StoreError, Watch, WatchEvent, mutation, validate_event,
+    validate_kind, validate_schedule,
+};
+use crate::{Event, Resource, ResourceId, ResourceSpec};
+
+const SCHEMA: &str = "
+CREATE TABLE resources (
+    kind TEXT NOT NULL, uid TEXT NOT NULL, body TEXT NOT NULL,
+    PRIMARY KEY (kind, uid)
+);
+CREATE TABLE events (
+    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+    uid TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, resource_uid TEXT NOT NULL, body TEXT NOT NULL
+);
+CREATE INDEX events_subject ON events(kind, resource_uid, sequence);
+CREATE TABLE schedules (
+    kind TEXT NOT NULL, controller TEXT NOT NULL, uid TEXT NOT NULL, body TEXT NOT NULL,
+    PRIMARY KEY (kind, controller, uid),
+    FOREIGN KEY (kind, uid) REFERENCES resources(kind, uid) ON DELETE CASCADE
+);
+PRAGMA user_version = 1;
+";
+
+/// Durable `SQLite` store. Clones share a connection; separate opens also observe changes.
+///
+/// Uses WAL, foreign keys, FULL synchronous commits, a five-second busy timeout,
+/// and immediate write transactions. All `SQLite` work runs in `spawn_blocking`.
+/// A dedicated Setpoint database is required; unknown schema versions are rejected.
+/// Cross-connection watches poll `data_version` every 250 ms and emit `Resync`.
+#[derive(Clone)]
+pub struct SqliteStore<S: ResourceSpec> {
+    connection: Arc<Mutex<Connection>>,
+    notifications: broadcast::Sender<WatchEvent>,
+    spec: PhantomData<S>,
+}
+
+impl<S: ResourceSpec> SqliteStore<S> {
+    /// Open or initialize a database without blocking an async worker thread.
+    /// # Errors
+    /// Returns invalid kinds, incompatible schemas, I/O, `SQLite`, or worker failures.
+    pub async fn open(path: impl AsRef<Path>) -> Result<Self, StoreError> {
+        validate_kind::<S>()?;
+        let path = path.as_ref().to_owned();
+        let connection = tokio::task::spawn_blocking(move || {
+            let mut connection = Connection::open(path)?;
+            connection.busy_timeout(Duration::from_secs(5))?;
+            connection.execute_batch(
+                "PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;",
+            )?;
+            let transaction =
+                connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let version: u32 =
+                transaction.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+            match version {
+                0 => transaction.execute_batch(SCHEMA)?,
+                1 => {}
+                other => {
+                    return Err(StoreError::Invalid(format!(
+                        "unsupported Setpoint database schema version {other}"
+                    )));
+                }
+            }
+            transaction.commit()?;
+            Ok::<_, StoreError>(connection)
+        })
+        .await??;
+        let (notifications, _) = broadcast::channel(256);
+        Ok(Self {
+            connection: Arc::new(Mutex::new(connection)),
+            notifications,
+            spec: PhantomData,
+        })
+    }
+
+    async fn call<T: Send + 'static>(
+        &self,
+        operation: impl FnOnce(&mut Connection) -> Result<T, StoreError> + Send + 'static,
+    ) -> Result<T, StoreError> {
+        let connection = Arc::clone(&self.connection);
+        tokio::task::spawn_blocking(move || {
+            let mut guard = connection.lock().map_err(|_| StoreError::Poisoned)?;
+            operation(&mut guard)
+        })
+        .await?
+    }
+
+    async fn data_version(&self) -> Result<i64, StoreError> {
+        self.call(|connection| {
+            Ok(connection.query_row("PRAGMA data_version", [], |row| row.get(0))?)
+        })
+        .await
+    }
+
+    fn notify(&self, event: WatchEvent) {
+        if self.notifications.send(event).is_err() {
+            tracing::trace!(kind = S::KIND, "mutation committed without active watchers");
+        }
+    }
+}
+
+fn read<S: ResourceSpec>(
+    connection: &Connection,
+    uid: ResourceId,
+) -> Result<Option<Resource<S>>, StoreError> {
+    let body: Option<String> = connection
+        .query_row(
+            "SELECT body FROM resources WHERE kind = ?1 AND uid = ?2",
+            params![S::KIND, uid.to_string()],
+            |row| row.get(0),
+        )
+        .optional()?;
+    body.map(|body| serde_json::from_str(&body).map_err(StoreError::from))
+        .transpose()
+}
+
+#[async_trait]
+impl<S: ResourceSpec> Store<S> for SqliteStore<S> {
+    async fn get(&self, uid: ResourceId) -> Result<Option<Resource<S>>, StoreError> {
+        self.call(move |connection| read::<S>(connection, uid))
+            .await
+    }
+
+    async fn list(&self) -> Result<Vec<Resource<S>>, StoreError> {
+        self.call(|connection| {
+            let mut statement =
+                connection.prepare("SELECT body FROM resources WHERE kind = ?1 ORDER BY uid")?;
+            statement
+                .query_map([S::KIND], |row| row.get::<_, String>(0))?
+                .map(|body| Ok(serde_json::from_str(&body?)?))
+                .collect()
+        })
+        .await
+    }
+
+    async fn create(&self, spec: S, name: Option<String>) -> Result<Resource<S>, StoreError> {
+        let resource = self
+            .call(move |connection| {
+                let resource = Resource::new(spec, name);
+                connection.execute(
+                    "INSERT INTO resources(kind, uid, body) VALUES (?1, ?2, ?3)",
+                    params![
+                        S::KIND,
+                        resource.metadata.uid.to_string(),
+                        serde_json::to_string(&resource)?
+                    ],
+                )?;
+                Ok(resource)
+            })
+            .await?;
+        self.notify(WatchEvent::Added(resource.reference()));
+        Ok(resource)
+    }
+
+    async fn mutate(
+        &self,
+        uid: ResourceId,
+        expected_revision: u64,
+        change: Mutation<S>,
+    ) -> Result<Option<Resource<S>>, StoreError> {
+        let (after, event) = self
+            .call(move |connection| {
+                let transaction =
+                    connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                let before = read::<S>(&transaction, uid)?.ok_or(StoreError::NotFound(uid))?;
+                let revision = before.metadata.revision;
+                let reference = before.reference();
+                let after = mutation::apply(before, expected_revision, change)?;
+                let event = match &after {
+                    Some(resource) if resource.metadata.revision != revision => {
+                        transaction.execute(
+                            "UPDATE resources SET body = ?3 WHERE kind = ?1 AND uid = ?2",
+                            params![S::KIND, uid.to_string(), serde_json::to_string(resource)?],
+                        )?;
+                        Some(WatchEvent::Modified(reference))
+                    }
+                    None => {
+                        transaction.execute(
+                            "DELETE FROM resources WHERE kind = ?1 AND uid = ?2",
+                            params![S::KIND, uid.to_string()],
+                        )?;
+                        Some(WatchEvent::Deleted(reference))
+                    }
+                    Some(_) => None,
+                };
+                transaction.commit()?;
+                Ok((after, event))
+            })
+            .await?;
+        if let Some(event) = event {
+            self.notify(event);
+        }
+        Ok(after)
+    }
+
+    async fn watch(&self) -> Result<Watch, StoreError> {
+        let mut receiver = self.notifications.subscribe();
+        let mut version = self.data_version().await?;
+        let store = self.clone();
+        Ok(async_stream::stream! {
+            yield Ok(WatchEvent::Resync);
+            let mut interval = tokio::time::interval(Duration::from_millis(250));
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                tokio::select! {
+                    event = receiver.recv() => match event {
+                        Ok(event) => yield Ok(event),
+                        Err(broadcast::error::RecvError::Lagged(_)) => yield Ok(WatchEvent::Resync),
+                        Err(broadcast::error::RecvError::Closed) => break,
+                    },
+                    _ = interval.tick() => match store.data_version().await {
+                        Ok(current) if current != version => { version = current; yield Ok(WatchEvent::Resync); },
+                        Ok(_) => {},
+                        Err(error) => { yield Err(error); break; }
+                    }
+                }
+            }
+        }.boxed())
+    }
+
+    async fn emit(&self, event: Event) -> Result<(), StoreError> {
+        validate_event::<S>(&event)?;
+        self.call(move |connection| {
+            connection.execute(
+                "INSERT INTO events(uid, kind, resource_uid, body) VALUES (?1, ?2, ?3, ?4)",
+                params![
+                    event.uid.to_string(),
+                    S::KIND,
+                    event.resource.uid.to_string(),
+                    serde_json::to_string(&event)?
+                ],
+            )?;
+            Ok(())
+        })
+        .await
+    }
+
+    async fn events(&self, uid: Option<ResourceId>) -> Result<Vec<Event>, StoreError> {
+        self.call(move |connection| {
+            let mut statement = connection.prepare("SELECT body FROM events WHERE kind = ?1 AND (?2 IS NULL OR resource_uid = ?2) ORDER BY sequence")?;
+            statement.query_map(params![S::KIND, uid.map(|id| id.to_string())], |row| row.get::<_, String>(0))?
+                .map(|body| Ok(serde_json::from_str(&body?)?)).collect()
+        }).await
+    }
+
+    async fn schedules(&self, controller: &str) -> Result<Vec<Schedule>, StoreError> {
+        let controller = controller.to_owned();
+        self.call(move |connection| {
+            let mut statement = connection.prepare(
+                "SELECT body FROM schedules WHERE kind = ?1 AND controller = ?2 ORDER BY uid",
+            )?;
+            statement
+                .query_map(params![S::KIND, controller], |row| row.get::<_, String>(0))?
+                .map(|body| Ok(serde_json::from_str(&body?)?))
+                .collect()
+        })
+        .await
+    }
+
+    async fn save_schedule(&self, controller: &str, schedule: Schedule) -> Result<(), StoreError> {
+        validate_schedule(controller, &schedule)?;
+        let controller = controller.to_owned();
+        self.call(move |connection| {
+            connection.execute("INSERT INTO schedules(kind, controller, uid, body)
+                SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM resources WHERE kind = ?1 AND uid = ?3)
+                ON CONFLICT(kind, controller, uid) DO UPDATE SET body = excluded.body",
+                params![S::KIND, controller, schedule.uid.to_string(), serde_json::to_string(&schedule)?])?;
+            Ok(())
+        }).await
+    }
+
+    async fn clear_schedule(&self, controller: &str, uid: ResourceId) -> Result<(), StoreError> {
+        let controller = controller.to_owned();
+        self.call(move |connection| {
+            connection.execute(
+                "DELETE FROM schedules WHERE kind = ?1 AND controller = ?2 AND uid = ?3",
+                params![S::KIND, controller, uid.to_string()],
+            )?;
+            Ok(())
+        })
+        .await
+    }
+}
