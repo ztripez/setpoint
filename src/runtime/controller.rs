@@ -100,6 +100,22 @@ impl<S: ResourceSpec, R: Reconciler<S>> Controller<S, R> {
         self
     }
 
+    /// Requeue all primary resources whenever a related watch reports a change.
+    ///
+    /// This uses a full primary-store scan and is suitable for small collections
+    /// whose parent identity cannot be determined from the changed reference alone.
+    /// Deletions and resyncs also wake all primaries. Use [`Self::watches`] when a
+    /// reference-to-primary mapping is available and a full scan is unnecessary.
+    #[must_use]
+    pub fn watches_all(mut self, watch: Watch) -> Self {
+        self.related.push(
+            watch
+                .map(|event| event.map(|_| Trigger::ResyncRelated))
+                .boxed(),
+        );
+        self
+    }
+
     pub(super) fn validate(&self) -> Result<(), RuntimeError> {
         if self.name.trim().is_empty()
             || self.config.concurrency == 0
@@ -141,6 +157,11 @@ impl<S: ResourceSpec, R: Reconciler<S>> Controller<S, R> {
         let mut runner = Runner::new(self);
         runner.recover().await?;
         let result = runner.drive(&mut watches, &shutdown).await;
+        if result.is_err() {
+            // This token is shared by the runtime's controllers. Signal peers
+            // before waiting for our own active reconciliations to finish.
+            shutdown.cancel();
+        }
         // Always join active work, including on watch/storage failure. Never detach
         // a task that can still be performing an external side effect.
         let drained = runner.drain().await;
@@ -430,3 +451,7 @@ async fn wait_until(deadline: Option<Instant>) {
         None => std::future::pending().await,
     }
 }
+
+#[cfg(test)]
+#[path = "controller_tests.rs"]
+mod tests;

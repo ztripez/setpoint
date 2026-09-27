@@ -80,7 +80,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 Use `SqliteStore::<Setting>::open(path).await?` in place of `MemoryStore::new()` for durability. Each kind has its own typed handle; multiple kinds can share a database. Stable kind names and compatible payload schemas are the application's responsibility.
 
-`Controller::watches(related_store.watch().await?, mapper)` adds a dependency watch. The mapper receives kind/UID references, including deleted identities, and returns primary resource IDs. Resyncs of a related watch requeue all primaries. There is no automatic ownership graph or cascading deletion.
+`Controller::watches(related_store.watch().await?, mapper)` adds a dependency watch. The mapper receives kind/UID references, including deleted identities, and returns primary resource IDs. Resyncs of a related watch requeue all primaries. For small collections whose relationships cannot be determined from references alone, `Controller::watches_all(watch)` rescans and requeues all primaries on each related change. There is no automatic ownership graph or cascading deletion.
 
 ## Mutation and scheduling contract
 
@@ -102,7 +102,7 @@ The scheduler keeps the earliest outstanding deadline for each resource. A contr
 
 SQLite stores delayed work by controller, resource, and revision. Startup lists every resource: matching saved revisions retain their deadline; changed revisions and resources without a saved deadline run immediately. An in-flight attempt leaves its old due record until completion, so a restart retries unfinished work. In-memory stores have the same semantics while the store handle survives, but do not survive process exit.
 
-Graceful cancellation stops dispatch and waits for active reconciliations to finish and save their schedules. Store/watch failures and task panics are returned, and peer controllers are stopped. Applications decide whether to restart the runtime. Reconcilers must return for graceful shutdown to complete; dropping the runtime future aborts tasks.
+Graceful cancellation stops dispatch and waits for active reconciliations to finish and save their schedules. Store/watch failures and task panics signal peer controllers to stop before draining active work, then return an error. Applications decide whether to restart the runtime. Reconcilers must return for graceful shutdown to complete; dropping the runtime future aborts tasks. Already-started blocking SQLite operations can still commit after caller cancellation and publish their local notifications from the database worker.
 
 ## `FileReplica` demonstration
 
@@ -139,6 +139,18 @@ cargo run --quiet --locked --features sqlite --example file_replica -- \
 
 Stop with Ctrl-C and restart `run` at any point. Resource state, pending cleanup, event history, and schedules remain in SQLite. File and resource operations are not one atomic transaction; the controller's durable path records make repetition safe.
 
+## Parent/job demonstration
+
+```sh
+cargo run --locked --example parent_job -- 12
+```
+
+A request controller creates a square-computation job, observes its result, and removes the job before releasing the request's finalizer. A separate job controller persists its phase and deadline and uses `RequeueAfter` to resume work. The example prints `12 squared = 144` and completes cleanup. The delay simulates pending work; each reconciliation returns promptly.
+
+Jobs record their parent identity and generation. A changed request replaces obsolete work; a restart adopts an existing job even if creation happened before the parent recorded its identity. The request controller uses `watches_all` because watch references contain no parent field. This full scan is intended for small collections. Relationships and cleanup are application logic in [the example](examples/support/jobs.rs).
+
+The command uses memory stores. Integration tests exercise both memory and SQLite stores, including runtime restart, changed intent, and deletion while a job is pending. Jobs perform no external side effects; applications that launch external work must also persist cancellation and cleanup obligations.
+
 ## Future package distribution
 
 Future extension distribution is tracked in the [package-layer direction](docs/package-layer.md). OCI artifacts are a candidate to evaluate with `oci-client` and `oci-spec` when that layer is designed. Package and distribution concerns stay above the core/kernel; this MVP adds no OCI dependency or extension loader.
@@ -154,6 +166,6 @@ cargo test --locked --no-default-features
 RUSTDOCFLAGS='-D warnings' cargo doc --locked --all-features --no-deps
 ```
 
-Tests exercise the shared store contract, concurrent writes, watch lag, cross-connection notifications, deadlines, backoff, dependency wakeups, and shutdown. The `FileReplica` suite verifies live convergence and launches fresh OS processes between persisted lifecycle steps. Partial writes and unlink-before-checkpoint windows are also exercised. This is not exhaustive power-loss testing or distributed-controller validation.
+Tests exercise the shared store contract, competing status writers, finalizer races, silent notifications, watch lag, cross-connection notifications, deadlines, backoff, dependency wakeups, and shutdown. SQLite tests abort callers during writes and inject a rejected update. A process test kills active reconciliations at finalizer, external-write, and cleanup boundaries, then verifies recovery against the latest intent. The `FileReplica` suite also exercises partial writes and unlink-before-checkpoint windows. See the [reliability evidence](docs/reliability.md) for the reproduced failures and coverage limits. This is not exhaustive power-loss testing or distributed-controller validation.
 
 See [implementation decisions and upstream references](docs/implementation.md). SQLite uses a dedicated database, WAL, FULL synchronous commits, and foreign-key cleanup. All database operations run off async worker threads. List/event queries are currently unpaginated, events have no automatic retention, and application payload migrations remain application-owned. No distributed locks, leases, leader election, network service, or metrics exporter are included.

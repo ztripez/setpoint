@@ -208,7 +208,96 @@ async fn lifecycle_contract(
 
 async fn contract(store: Arc<dyn Store<Counter>>) -> anyhow::Result<()> {
     let uid = mutation_contract(store.as_ref()).await?;
-    lifecycle_contract(store.as_ref(), uid).await
+    lifecycle_contract(store.as_ref(), uid).await?;
+    finalizer_races(store.as_ref()).await
+}
+
+async fn finalizer_races(store: &dyn Store<Counter>) -> anyhow::Result<()> {
+    let resource = store.create(Counter(0), None).await?;
+    let uid = resource.metadata.uid;
+    let (registered, deleted) = tokio::join!(
+        store.mutate(uid, 1, Mutation::AddFinalizer("owner".into())),
+        store.mutate(uid, 1, Mutation::Delete),
+    );
+    match (registered, deleted) {
+        (Ok(Some(resource)), Err(StoreError::Conflict { .. })) => {
+            assert!(resource.metadata.finalizers.contains("owner"));
+            let deleting = store
+                .mutate(uid, resource.metadata.revision, Mutation::Delete)
+                .await?
+                .context("finalizer must retain resource")?;
+            assert!(
+                store
+                    .mutate(
+                        uid,
+                        deleting.metadata.revision,
+                        Mutation::RemoveFinalizer("owner".into())
+                    )
+                    .await?
+                    .is_none()
+            );
+        }
+        (Err(StoreError::NotFound(_)), Ok(None)) => {}
+        outcome => anyhow::bail!("invalid concurrent finalizer/delete result: {outcome:?}"),
+    }
+    assert!(store.get(uid).await?.is_none());
+
+    let mut resource = store.create(Counter(1), None).await?;
+    for name in ["first", "second"] {
+        resource = store
+            .mutate(
+                resource.metadata.uid,
+                resource.metadata.revision,
+                Mutation::AddFinalizer(name.into()),
+            )
+            .await?
+            .context("registered")?;
+    }
+    let uid = resource.metadata.uid;
+    let deleting = store
+        .mutate(uid, resource.metadata.revision, Mutation::Delete)
+        .await?
+        .context("deleting")?;
+    let (first, second) = tokio::join!(
+        store.mutate(
+            uid,
+            deleting.metadata.revision,
+            Mutation::RemoveFinalizer("first".into())
+        ),
+        store.mutate(
+            uid,
+            deleting.metadata.revision,
+            Mutation::RemoveFinalizer("second".into())
+        ),
+    );
+    assert!(matches!(
+        (first, second),
+        (Ok(Some(_)), Err(StoreError::Conflict { .. }))
+            | (Err(StoreError::Conflict { .. }), Ok(Some(_)))
+    ));
+    let remaining = store
+        .get(uid)
+        .await?
+        .context("other finalizer must retain resource")?;
+    assert_eq!(remaining.metadata.finalizers.len(), 1);
+    let name = remaining
+        .metadata
+        .finalizers
+        .iter()
+        .next()
+        .context("remaining finalizer")?
+        .clone();
+    assert!(
+        store
+            .mutate(
+                uid,
+                remaining.metadata.revision,
+                Mutation::RemoveFinalizer(name)
+            )
+            .await?
+            .is_none()
+    );
+    Ok(())
 }
 
 #[tokio::test]

@@ -245,6 +245,48 @@ async fn duplicate_registration_and_closed_watch_fail_loudly() -> anyhow::Result
     Ok(())
 }
 
+#[tokio::test]
+async fn fatal_watch_error_stops_peers_before_draining_active_work() -> anyhow::Result<()> {
+    let broken_store = Arc::new(MemoryStore::<Number>::new()?);
+    let peer_store = Arc::new(MemoryStore::<Number>::new()?);
+    broken_store.create(Number(1), None).await?;
+    peer_store.create(Number(2), None).await?;
+    let (broken_send, mut broken_calls) = mpsc::unbounded_channel();
+    let (peer_send, mut peer_calls) = mpsc::unbounded_channel();
+    let (fail, failure) = oneshot::channel();
+    let watch = Box::pin(futures::stream::once(async move {
+        failure
+            .await
+            .map_err(|error| setpoint::StoreError::Invalid(error.to_string()))?;
+        Err(setpoint::StoreError::Invalid(
+            "injected watch failure".into(),
+        ))
+    }));
+    let stop = CancellationToken::new();
+    let mut runtime = Runtime::new();
+    runtime.register(
+        Controller::new("broken", broken_store, Probe(broken_send)).watches(watch, |_| vec![]),
+    )?;
+    runtime.register(Controller::new("peer", peer_store, Probe(peer_send)))?;
+    let task = tokio::spawn(runtime.run(stop.clone()));
+    let active = next_call(&mut broken_calls).await?;
+    answer(next_call(&mut peer_calls).await?, Action::AwaitChange)?;
+    fail.send(())
+        .map_err(|()| anyhow::anyhow!("watch already stopped"))?;
+    // The peer owns its only sender. Closing this channel proves that it stopped
+    // before the failed controller's still-active reconcile was allowed to finish.
+    let peer_stopped = tokio::time::timeout(Duration::from_secs(2), peer_calls.recv()).await;
+    assert!(!task.is_finished(), "active work must still be drained");
+    answer(active, Action::AwaitChange)?;
+    stop.cancel();
+    assert!(task.await?.is_err());
+    assert!(
+        matches!(peer_stopped, Ok(None)),
+        "peer remained running during failure drain"
+    );
+    Ok(())
+}
+
 #[cfg(feature = "sqlite")]
 #[tokio::test]
 async fn sqlite_runtime_restart_recovers_an_offline_spec_change() -> anyhow::Result<()> {

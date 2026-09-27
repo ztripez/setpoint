@@ -40,6 +40,8 @@ PRAGMA user_version = 1;
 /// and immediate write transactions. All `SQLite` work runs in `spawn_blocking`.
 /// A dedicated Setpoint database is required; unknown schema versions are rejected.
 /// Cross-connection watches poll `data_version` every 250 ms and emit `Resync`.
+/// Cancelling a write future does not cancel a started database operation. A commit
+/// still publishes its local notification from the database worker.
 #[derive(Clone)]
 pub struct SqliteStore<S: ResourceSpec> {
     connection: Arc<Mutex<Connection>>,
@@ -104,8 +106,8 @@ impl<S: ResourceSpec> SqliteStore<S> {
         .await
     }
 
-    fn notify(&self, event: WatchEvent) {
-        if self.notifications.send(event).is_err() {
+    fn notify(notifications: &broadcast::Sender<WatchEvent>, event: WatchEvent) {
+        if notifications.send(event).is_err() {
             tracing::trace!(kind = S::KIND, "mutation committed without active watchers");
         }
     }
@@ -146,22 +148,21 @@ impl<S: ResourceSpec> Store<S> for SqliteStore<S> {
     }
 
     async fn create(&self, spec: S, name: Option<String>) -> Result<Resource<S>, StoreError> {
-        let resource = self
-            .call(move |connection| {
-                let resource = Resource::new(spec, name);
-                connection.execute(
-                    "INSERT INTO resources(kind, uid, body) VALUES (?1, ?2, ?3)",
-                    params![
-                        S::KIND,
-                        resource.metadata.uid.to_string(),
-                        serde_json::to_string(&resource)?
-                    ],
-                )?;
-                Ok(resource)
-            })
-            .await?;
-        self.notify(WatchEvent::Added(resource.reference()));
-        Ok(resource)
+        let notifications = self.notifications.clone();
+        self.call(move |connection| {
+            let resource = Resource::new(spec, name);
+            connection.execute(
+                "INSERT INTO resources(kind, uid, body) VALUES (?1, ?2, ?3)",
+                params![
+                    S::KIND,
+                    resource.metadata.uid.to_string(),
+                    serde_json::to_string(&resource)?
+                ],
+            )?;
+            Self::notify(&notifications, WatchEvent::Added(resource.reference()));
+            Ok(resource)
+        })
+        .await
     }
 
     async fn mutate(
@@ -170,39 +171,38 @@ impl<S: ResourceSpec> Store<S> for SqliteStore<S> {
         expected_revision: u64,
         change: Mutation<S>,
     ) -> Result<Option<Resource<S>>, StoreError> {
-        let (after, event) = self
-            .call(move |connection| {
-                let transaction =
-                    connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-                let before = read::<S>(&transaction, uid)?.ok_or(StoreError::NotFound(uid))?;
-                let revision = before.metadata.revision;
-                let reference = before.reference();
-                let after = mutation::apply(before, expected_revision, change)?;
-                let event = match &after {
-                    Some(resource) if resource.metadata.revision != revision => {
-                        transaction.execute(
-                            "UPDATE resources SET body = ?3 WHERE kind = ?1 AND uid = ?2",
-                            params![S::KIND, uid.to_string(), serde_json::to_string(resource)?],
-                        )?;
-                        Some(WatchEvent::Modified(reference))
-                    }
-                    None => {
-                        transaction.execute(
-                            "DELETE FROM resources WHERE kind = ?1 AND uid = ?2",
-                            params![S::KIND, uid.to_string()],
-                        )?;
-                        Some(WatchEvent::Deleted(reference))
-                    }
-                    Some(_) => None,
-                };
-                transaction.commit()?;
-                Ok((after, event))
-            })
-            .await?;
-        if let Some(event) = event {
-            self.notify(event);
-        }
-        Ok(after)
+        let notifications = self.notifications.clone();
+        self.call(move |connection| {
+            let transaction =
+                connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let before = read::<S>(&transaction, uid)?.ok_or(StoreError::NotFound(uid))?;
+            let revision = before.metadata.revision;
+            let reference = before.reference();
+            let after = mutation::apply(before, expected_revision, change)?;
+            let event = match &after {
+                Some(resource) if resource.metadata.revision != revision => {
+                    transaction.execute(
+                        "UPDATE resources SET body = ?3 WHERE kind = ?1 AND uid = ?2",
+                        params![S::KIND, uid.to_string(), serde_json::to_string(resource)?],
+                    )?;
+                    Some(WatchEvent::Modified(reference))
+                }
+                None => {
+                    transaction.execute(
+                        "DELETE FROM resources WHERE kind = ?1 AND uid = ?2",
+                        params![S::KIND, uid.to_string()],
+                    )?;
+                    Some(WatchEvent::Deleted(reference))
+                }
+                Some(_) => None,
+            };
+            transaction.commit()?;
+            if let Some(event) = event {
+                Self::notify(&notifications, event);
+            }
+            Ok(after)
+        })
+        .await
     }
 
     async fn watch(&self) -> Result<Watch, StoreError> {
