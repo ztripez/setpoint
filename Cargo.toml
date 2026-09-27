@@ -5,6 +5,11 @@ edition = "2024"
 description = "An embeddable control plane for desired state and continuous reconciliation"
 publish = false
 
+[workspace]
+members = ["consumers/media"]
+default-members = ["."]
+resolver = "3"
+
 [features]
 default = []
 sqlite = ["dep:rusqlite"]
@@ -33,11 +38,14 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 name = "file_replica"
 required-features = ["sqlite"]
 
-[lints.rust]
+[lints]
+workspace = true
+
+[workspace.lints.rust]
 unsafe_code = "forbid"
 missing_docs = "warn"
 
-[lints.clippy]
+[workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }
 unwrap_used = "deny"
 expect_used = "deny"

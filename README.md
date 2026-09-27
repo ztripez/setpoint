@@ -151,6 +151,17 @@ Jobs record their parent identity and generation. A changed request replaces obs
 
 The command uses memory stores. Integration tests exercise both memory and SQLite stores, including runtime restart, changed intent, and deletion while a job is pending. Jobs perform no external side effects; applications that launch external work must also persist cancellation and cleanup obligations.
 
+## Media reference consumer
+
+The separate [`setpoint-media` application](consumers/media/README.md) imports local media files into a managed library through durable import jobs. It supports bounded chunk copying, restart recovery, source changes, output repair, and finalizer cleanup. Media behavior lives in `consumers/media`; it uses the public Setpoint API without kernel changes.
+
+```sh
+cargo run --locked -p setpoint-media -- /path/to/state add /path/to/source.flac track.flac
+cargo run --locked -p setpoint-media -- /path/to/state run
+```
+
+Use `show` for item status and `jobs` for copy progress. See the consumer README for editing intent, deleting imports, and current limits.
+
 ## Future package distribution
 
 Future extension distribution is tracked in the [package-layer direction](docs/package-layer.md). OCI artifacts are a candidate to evaluate with `oci-client` and `oci-spec` when that layer is designed. Package and distribution concerns stay above the core/kernel; this MVP adds no OCI dependency or extension loader.
@@ -159,11 +170,11 @@ Future extension distribution is tracked in the [package-layer direction](docs/p
 
 ```sh
 cargo fmt --all -- --check
-cargo clippy --locked --all-targets --all-features -- -D warnings
+cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 cargo clippy --locked --all-targets --no-default-features -- -D warnings
-cargo test --locked --all-features
+cargo test --locked --workspace --all-features
 cargo test --locked --no-default-features
-RUSTDOCFLAGS='-D warnings' cargo doc --locked --all-features --no-deps
+RUSTDOCFLAGS='-D warnings' cargo doc --locked --workspace --all-features --no-deps
 ```
 
 Tests exercise the shared store contract, competing status writers, finalizer races, silent notifications, watch lag, cross-connection notifications, deadlines, backoff, dependency wakeups, and shutdown. SQLite tests abort callers during writes and inject a rejected update. A process test kills active reconciliations at finalizer, external-write, and cleanup boundaries, then verifies recovery against the latest intent. The `FileReplica` suite also exercises partial writes and unlink-before-checkpoint windows. See the [reliability evidence](docs/reliability.md) for the reproduced failures and coverage limits. This is not exhaustive power-loss testing or distributed-controller validation.

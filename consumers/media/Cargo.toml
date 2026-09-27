@@ -1,0 +1,22 @@
+[package]
+name = "setpoint-media"
+version = "0.1.0"
+edition = "2024"
+description = "Local media import reference consumer for Setpoint"
+publish = false
+
+[dependencies]
+setpoint = { path = "../..", features = ["sqlite"] }
+anyhow = "1"
+chrono = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1.53.1", features = ["fs", "io-util", "signal"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true
