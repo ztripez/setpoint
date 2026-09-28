@@ -23,8 +23,8 @@ policy, adapters, and application composition have explicit module ownership.
 Its [music slice](../../arr/docs/third-slice.md) adds recording identities, release
 editions, and track intent. Television and music share the existing storage and
 inspection controllers, with domain policy in their own reconcilers. All three
-slices use Setpoint's public API without kernel changes. Acquisition, compound
-locations, and independent provider replacement remain planned.
+slices use Setpoint's public API without kernel changes. Acquisition and inspection
+replacement follow below; compound locations remain planned.
 
 Its [module/CLI slice](../../arr/docs/fourth-slice.md) adds native module registration
 and generic resource discovery, schemas, and revision-checked intent operations.
@@ -39,6 +39,13 @@ generic retry failure: a controller's own progress writes could override backoff
 Setpoint now acknowledges those status revisions when scheduling the next pass,
 while external and related changes still wake it. The reproduced failure and
 domain-independent coverage are recorded in [reliability evidence](reliability.md).
+
+The [inspection replacement slice](../../arr/docs/sixth-slice.md) runs ffprobe and
+MediaInfo across adopted files, managed imports, and HTTP downloads with unchanged
+television/music controllers. ARR owns the inspection interface, observations,
+provider configuration, and cache invalidation. Replacement reuses completed output;
+process recovery resumes inspection without another download. This slice required
+no Setpoint API, runtime, or persistence changes.
 
 ## Framework feedback
 
