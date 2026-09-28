@@ -20,8 +20,11 @@ with ffprobe, and reconciles user-selected artifacts against episode intent.
 Its [second slice](../../arr/docs/second-slice.md) adds managed importing with
 persisted copy checkpoints and finalizer cleanup. Shared contracts, domain
 policy, adapters, and application composition have explicit module ownership.
-Both slices use Setpoint's existing public API without kernel changes. Broader
-media architecture and cross-domain validation remain planned.
+Its [music slice](../../arr/docs/third-slice.md) adds recording identities, release
+editions, and track intent. Television and music share the existing storage and
+inspection controllers, with domain policy in their own reconcilers. All three
+slices use Setpoint's public API without kernel changes. Acquisition, compound
+locations, and independent provider replacement remain planned.
 
 ## Framework feedback
 
