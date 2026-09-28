@@ -100,6 +100,13 @@ It adds no registry, admission policy, or runtime behavior to Setpoint.
 
 All mutations use `Store::mutate(uid, expected_revision, Mutation::...)`. A conflict requires a fresh read. Status replacement is scoped independently of spec but still uses the resource revision, preventing lost updates between writers. Names are display labels, not unique keys.
 
+`Mutation::StatusWithEvent { status, event }` commits observations and one event
+atomically. The subject must match the resource. Invalid status/events, revision
+conflicts, and duplicate event IDs commit neither part. An unchanged status still
+appends the event without advancing the resource revision or emitting a resource
+notification. Event content remains application-owned. After an uncertain result,
+reread status/history; this is not an idempotent retry interface.
+
 The scheduler keeps the earliest outstanding deadline for each resource. A controller/resource pair never runs concurrently inside one logical runtime. A change during a reconcile keeps another pass pending. Each pass rereads the store.
 
 `AwaitChange` stops timer retries, `RequeueNow` schedules another pass, and `RequeueAfter` sets a deadline that new state can preempt. Override `Reconciler::error_policy` for fixed delay, immediate retry, or waiting for change. The default doubles from one second to a 60-second cap and resets on success.

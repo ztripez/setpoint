@@ -38,7 +38,10 @@ impl<S: ResourceSpec> Store<S> for ObservedStore<S> {
         expected_revision: u64,
         mutation: Mutation<S>,
     ) -> Result<Option<Resource<S>>, StoreError> {
-        let status_write = matches!(mutation, Mutation::Status(_));
+        let status_write = matches!(
+            mutation,
+            Mutation::Status(_) | Mutation::StatusWithEvent { .. }
+        );
         let result = self.inner.mutate(uid, expected_revision, mutation).await?;
         if uid == self.uid
             && let Some(resource) = &result

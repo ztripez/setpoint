@@ -4,7 +4,7 @@ use anyhow::Context;
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use setpoint::{
-    Action, CancellationToken, Controller, MemoryStore, Mutation, Reconciler, Resource,
+    Action, CancellationToken, Controller, Event, MemoryStore, Mutation, Reconciler, Resource,
     ResourceSpec, Runtime, Status, Store, StoreError, async_trait,
 };
 use std::{sync::Arc, time::Duration};
@@ -33,11 +33,19 @@ impl Reconciler<Work> for Writer {
             .mutate(
                 resource.metadata.uid,
                 resource.metadata.revision,
-                Mutation::Status(Status {
-                    observed_generation: resource.metadata.generation,
-                    data: resource.status.data + 1,
-                    ..Status::default()
-                }),
+                Mutation::StatusWithEvent {
+                    status: Status {
+                        observed_generation: resource.metadata.generation,
+                        data: resource.status.data + 1,
+                        ..Status::default()
+                    },
+                    event: Event::new(
+                        resource.reference(),
+                        "progress",
+                        "Progress",
+                        "Recorded progress",
+                    ),
+                },
             )
             .await?
             .ok_or(StoreError::NotFound(resource.metadata.uid))?;

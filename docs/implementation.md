@@ -53,7 +53,13 @@ Reconciliation errors are traced and passed to the typed application's policy. S
 
 Finalizers are application promises. The store prevents physical deletion while any remain, but does not know whether cleanup succeeded. Only the controller can decide to remove its finalizer. Spec edits and new finalizers are rejected after deletion intent, making teardown monotonic. Status changes remain permitted so cleanup can checkpoint progress.
 
-Event records are append-only observations, survive resource deletion, and do not drive correctness. Event insertion and external effects are not atomic, so an interrupted controller can omit an activity message. Resource status contains the durable progress needed for convergence.
+Event records are append-only observations, survive resource deletion, and do not drive correctness. `Mutation::StatusWithEvent` makes one status replacement and its event atomic,
+under the memory-store lock or in the SQLite mutation transaction. Validation,
+revision conflicts, and event insertion errors leave both unchanged. Own status
+revisions remain acknowledged by the runtime. A status no-op can still append
+history without a resource notification. Standalone `emit` remains independent.
+Neither API makes event insertion atomic with external effects, so an interrupted
+controller can still omit an activity message about uncheckpointed external work. Resource status contains the durable progress needed for convergence.
 
 ## SQLite format and limits
 

@@ -65,6 +65,19 @@ pub enum Mutation<S: ResourceSpec> {
     Spec(S),
     /// Replace observations independently of desired state.
     Status(Status<S::Status>),
+    /// Replace observations and append one historical event in the same commit.
+    ///
+    /// The event must refer to this resource. Invalid status, stale revisions,
+    /// invalid events, or duplicate event IDs commit neither part. An unchanged
+    /// status still appends the event without changing the resource revision or
+    /// publishing a resource notification. This is not an idempotent retry API:
+    /// after an uncertain result, reread state/history before retrying.
+    StatusWithEvent {
+        /// Complete replacement observations, subject to normal status validation.
+        status: Status<S::Status>,
+        /// Historical entry to append atomically with the observations.
+        event: Event,
+    },
     /// Register a cleanup obligation before performing external work.
     AddFinalizer(String),
     /// Complete a cleanup obligation; may physically delete the resource.

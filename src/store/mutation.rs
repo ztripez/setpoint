@@ -2,14 +2,14 @@ use std::collections::BTreeSet;
 
 use chrono::Utc;
 
-use super::{Mutation, StoreError};
-use crate::{Resource, ResourceSpec};
+use super::{Mutation, StoreError, validate_event};
+use crate::{Event, Resource, ResourceSpec};
 
 pub(super) fn apply<S: ResourceSpec>(
     mut resource: Resource<S>,
     expected: u64,
     mutation: Mutation<S>,
-) -> Result<Option<Resource<S>>, StoreError> {
+) -> Result<(Option<Resource<S>>, Option<Event>), StoreError> {
     let meta = &mut resource.metadata;
     if expected != meta.revision {
         return Err(StoreError::Conflict {
@@ -18,6 +18,17 @@ pub(super) fn apply<S: ResourceSpec>(
             actual: meta.revision,
         });
     }
+    let event = if let Mutation::StatusWithEvent { event, .. } = &mutation {
+        validate_event::<S>(event)?;
+        if event.resource.uid != meta.uid {
+            return Err(StoreError::Invalid(
+                "status event must refer to the mutated resource".into(),
+            ));
+        }
+        Some(event.clone())
+    } else {
+        None
+    };
     let changed = match mutation {
         Mutation::Spec(spec) => {
             if meta.deletion_timestamp.is_some() {
@@ -34,7 +45,7 @@ pub(super) fn apply<S: ResourceSpec>(
                 true
             }
         }
-        Mutation::Status(status) => {
+        Mutation::Status(status) | Mutation::StatusWithEvent { status, .. } => {
             let mut types = BTreeSet::new();
             if status.observed_generation > meta.generation
                 || status.conditions.iter().any(|c| {
@@ -74,7 +85,7 @@ pub(super) fn apply<S: ResourceSpec>(
         }
     };
     if meta.deletion_timestamp.is_some() && meta.finalizers.is_empty() {
-        return Ok(None);
+        return Ok((None, event));
     }
     if changed {
         meta.revision = meta
@@ -83,5 +94,5 @@ pub(super) fn apply<S: ResourceSpec>(
             .ok_or(StoreError::CounterOverflow)?;
         meta.updated_at = Utc::now();
     }
-    Ok(Some(resource))
+    Ok((Some(resource), event))
 }

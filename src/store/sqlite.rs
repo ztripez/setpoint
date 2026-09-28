@@ -178,7 +178,7 @@ impl<S: ResourceSpec> Store<S> for SqliteStore<S> {
             let before = read::<S>(&transaction, uid)?.ok_or(StoreError::NotFound(uid))?;
             let revision = before.metadata.revision;
             let reference = before.reference();
-            let after = mutation::apply(before, expected_revision, change)?;
+            let (after, history) = mutation::apply(before, expected_revision, change)?;
             let event = match &after {
                 Some(resource) if resource.metadata.revision != revision => {
                     transaction.execute(
@@ -196,6 +196,9 @@ impl<S: ResourceSpec> Store<S> for SqliteStore<S> {
                 }
                 Some(_) => None,
             };
+            if let Some(history) = history {
+                insert_event(&transaction, &history)?;
+            }
             transaction.commit()?;
             if let Some(event) = event {
                 Self::notify(&notifications, event);
@@ -232,19 +235,8 @@ impl<S: ResourceSpec> Store<S> for SqliteStore<S> {
 
     async fn emit(&self, event: Event) -> Result<(), StoreError> {
         validate_event::<S>(&event)?;
-        self.call(move |connection| {
-            connection.execute(
-                "INSERT INTO events(uid, kind, resource_uid, body) VALUES (?1, ?2, ?3, ?4)",
-                params![
-                    event.uid.to_string(),
-                    S::KIND,
-                    event.resource.uid.to_string(),
-                    serde_json::to_string(&event)?
-                ],
-            )?;
-            Ok(())
-        })
-        .await
+        self.call(move |connection| insert_event(connection, &event))
+            .await
     }
 
     async fn events(&self, uid: Option<ResourceId>) -> Result<Vec<Event>, StoreError> {
@@ -292,4 +284,17 @@ impl<S: ResourceSpec> Store<S> for SqliteStore<S> {
         })
         .await
     }
+}
+
+fn insert_event(connection: &Connection, event: &Event) -> Result<(), StoreError> {
+    connection.execute(
+        "INSERT INTO events(uid, kind, resource_uid, body) VALUES (?1, ?2, ?3, ?4)",
+        params![
+            event.uid.to_string(),
+            event.resource.kind,
+            event.resource.uid.to_string(),
+            serde_json::to_string(event)?
+        ],
+    )?;
+    Ok(())
 }

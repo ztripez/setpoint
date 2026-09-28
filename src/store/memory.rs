@@ -98,7 +98,20 @@ impl<S: ResourceSpec> Store<S> for MemoryStore<S> {
         let before = state.resources.get(&uid).ok_or(StoreError::NotFound(uid))?;
         let reference = before.reference();
         let revision = before.metadata.revision;
-        let after = mutation::apply(before.clone(), expected_revision, change)?;
+        let (after, event) = mutation::apply(before.clone(), expected_revision, change)?;
+        if let Some(event) = event {
+            if state
+                .events
+                .iter()
+                .any(|existing| existing.uid == event.uid)
+            {
+                return Err(StoreError::Invalid(format!(
+                    "duplicate event {}",
+                    event.uid
+                )));
+            }
+            state.events.push(event);
+        }
         match &after {
             Some(resource) if resource.metadata.revision != revision => {
                 state.resources.insert(uid, resource.clone());

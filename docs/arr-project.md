@@ -47,6 +47,14 @@ provider configuration, and cache invalidation. Replacement reuses completed out
 process recovery resumes inspection without another download. This slice required
 no Setpoint API, runtime, or persistence changes.
 
+The [durable activity slice](../../arr/docs/tenth-slice.md) records controller
+condition changes in Setpoint events and exposes them through ARR's generic API,
+CLI, and console. Separate status and event writes leave an interruption gap;
+`Mutation::StatusWithEvent` supplies the minimal generic atomic operation. Memory
+and SQLite regressions verify rejected mutations leave both status and history
+unchanged; the runtime retains its own-write scheduling behavior. Event policy,
+severity, messages, filters, and presentation remain in ARR.
+
 ## Framework feedback
 
 ARR should deliver useful application features and use their acceptance cases to
