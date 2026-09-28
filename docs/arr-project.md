@@ -1,10 +1,11 @@
 # ARR consumer project
 
-ARR is a separate media orchestration project using Setpoint's public API. Its
-local Git repository lives beside this one at `../arr`, with its own Cargo
-manifest, lockfile, and history. It is not a Setpoint workspace member.
+ARR is a separate project developing thin media interoperability contracts,
+replaceable controllers, and a reference application using Setpoint's public
+API. Its local Git repository lives beside this one at `../arr`, with its own
+Cargo manifest, lockfile, and history. It is not a Setpoint workspace member.
 
-The scaffold depends on the local framework checkout:
+The project depends on the local framework checkout:
 
 ```toml
 [dependencies]
@@ -16,7 +17,11 @@ The ARR repository owns its [development setup](../../arr/README.md),
 [original design draft](../../arr/docs/design-draft.md). These links require the
 sibling checkout. ARR's first slice registers existing local files, inspects them
 with ffprobe, and reconciles user-selected artifacts against episode intent.
-Managed importing and the broader media architecture remain planned.
+Its [second slice](../../arr/docs/second-slice.md) adds managed importing with
+persisted copy checkpoints and finalizer cleanup. Shared contracts, domain
+policy, adapters, and application composition have explicit module ownership.
+Both slices use Setpoint's existing public API without kernel changes. Broader
+media architecture and cross-domain validation remain planned.
 
 ## Framework feedback
 
@@ -27,7 +32,7 @@ provider selection, path mapping, and application workflows remain ARR concerns.
 
 The existing [`setpoint-media` consumer](../consumers/media/README.md) stays a
 small reference application in this workspace. Its local import and ffprobe
-implementation provide experience for ARR's future adapters; its path-based
+implementation provide experience for ARR's adapters; its path-based
 `MediaItem` does not define ARR's artifact or entity contracts.
 
 Local path dependencies use the working checkout, including uncommitted edits.
