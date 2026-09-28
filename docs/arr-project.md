@@ -9,7 +9,7 @@ The project depends on the local framework checkout:
 
 ```toml
 [dependencies]
-setpoint = { path = "../setpoint", features = ["sqlite"] }
+setpoint = { path = "../setpoint", features = ["sqlite", "schema"] }
 ```
 
 The ARR repository owns its [development setup](../../arr/README.md),
@@ -25,6 +25,13 @@ editions, and track intent. Television and music share the existing storage and
 inspection controllers, with domain policy in their own reconcilers. All three
 slices use Setpoint's public API without kernel changes. Acquisition, compound
 locations, and independent provider replacement remain planned.
+
+Its [module/CLI slice](../../arr/docs/fourth-slice.md) adds native module registration
+and generic resource discovery, schemas, and revision-checked intent operations.
+ARR owns the registry, admission, composition, and CLI. Its concrete framework
+need is the optional `schema` feature on Setpoint's canonical `ResourceRef`, so
+ARR can derive spec schemas without copying that type. A non-media schema test
+in this repository covers that feature; runtime and persistence behavior are unchanged.
 
 ## Framework feedback
 

@@ -93,6 +93,7 @@ impl<S: ResourceSpec> Resource<S> {
 
 /// A lightweight reference, without implied ownership or cascading deletion.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ResourceRef {
     /// Stable application-defined resource kind.
     pub kind: String,

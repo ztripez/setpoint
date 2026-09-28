@@ -80,6 +80,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 Use `SqliteStore::<Setting>::open(path).await?` in place of `MemoryStore::new()` for durability. Each kind has its own typed handle; multiple kinds can share a database. Stable kind names and compatible payload schemas are the application's responsibility.
 
+The optional `schema` feature implements `schemars::JsonSchema` for `ResourceRef`,
+so application specs containing references can derive their own JSON Schemas.
+It adds no registry, admission policy, or runtime behavior to Setpoint.
+
 `Controller::watches(related_store.watch().await?, mapper)` adds a dependency watch. The mapper receives kind/UID references, including deleted identities, and returns primary resource IDs. Resyncs of a related watch requeue all primaries. For small collections whose relationships cannot be determined from references alone, `Controller::watches_all(watch)` rescans and requeues all primaries on each related change. There is no automatic ownership graph or cascading deletion.
 
 ## Mutation and scheduling contract
