@@ -25,3 +25,19 @@ The tests pause serialization inside the database worker, abort the caller, rele
 The [parent/job example](../examples/parent_job.rs) demonstrates application-owned relationships and persisted work phases without adding domain concepts to the kernel. Its artificial delay represents pending work; it does not launch an external worker.
 
 These checks cover selected process and transaction boundaries. They do not establish power-loss durability, exactly-once external effects, multi-runtime safety, or distributed ownership. Parent/job restart tests restart the runtime over existing store handles; the process-crash test separately reopens SQLite in fresh processes. Reconciliation and cleanup remain repeatable application responsibilities.
+
+## Progress writes and retry backoff (2026-09-28)
+
+ARR's HTTP acquisition test reproduced 251 failed requests in 400 ms on Setpoint
+`565e5f0`: every attempt saved progress, then a checksum error, and its own primary
+watch notifications overrode exponential backoff. A domain-independent regression
+in [`self_writes.rs`](../tests/self_writes.rs) reproduced a second attempt at 0 ns
+instead of the requested one-second delay. Both failed states were observed before
+changing the runtime.
+
+The runtime now acknowledges a pass's own committed status revisions and persists
+the latest acknowledged revision with its schedule. It still responds to external
+primary edits, related-resource changes, and its own spec/lifecycle mutations.
+Regression cases cover backoff, saved-revision restart, external interruption of
+the delay, related wakeups during an active pass, and a spec edit followed by a
+status write. ARR retains the HTTP request-count acceptance case.

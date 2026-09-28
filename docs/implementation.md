@@ -41,7 +41,7 @@ Controllers subscribe before their initial snapshot. They rescan on lag/resync a
 
 `Controller::watches_all` also requeues every primary for ordinary related changes. The parent/job example needs this because a job's parent is stored in its spec and cannot be recovered from a deleted job's reference alone. A full scan avoids introducing a second relationship model for this small example. Larger collections should use an application-owned mapping with `watches`; the kernel supplies neither an ownership graph nor a generic job engine.
 
-A saved schedule includes the revision read before the attempt. An offline spec/status/lifecycle update overrides it on startup. A controller's own status update may also produce an extra immediate startup pass; this is intentional and safe. Live timing uses Tokio's monotonic clock; persisted UTC deadlines are converted at restart, with overdue work running immediately. Applications should maintain a reasonable system clock.
+A saved schedule includes the revision acknowledged by the attempt, including its own completed status writes through the supplied store. Buffered notifications from those writes do not preempt its selected deadline. External primary changes, related triggers, and the controller's own spec/lifecycle edits still request another pass. An offline spec/status/lifecycle update overrides the saved deadline on startup. Live timing uses Tokio's monotonic clock; persisted UTC deadlines are converted at restart, with overdue work running immediately. Applications should maintain a reasonable system clock.
 
 `AwaitChange` removes timer state; the next startup scan still visits the resource. An interrupted attempt retains a due schedule or has no schedule, both of which cause recovery work. The runtime does not promise exactly-once external effects. Reconciliation and cleanup must be repeatable.
 
@@ -62,3 +62,11 @@ Schema version 1 uses `resources`, `events`, and `schedules` tables. Resources a
 SQLite is opened with WAL, FULL synchronous commits, foreign keys, and a five-second busy timeout. Each handle serializes its connection operations inside `spawn_blocking`; independent handles coordinate through SQLite transactions. JSON preserves unsigned resource counters without narrowing them to SQLite integers. The backend needs a dedicated Setpoint database and uses SQLite's bundled library.
 
 There is no event pruning API or list pagination in this MVP. Typed payload migrations, indexing domain fields, multi-resource transactions, distributed operation, and external-file atomic publication are outside this implementation. They are not emulated with silent fallbacks.
+
+The runtime wraps only the store supplied to each reconciliation to record committed
+status revisions for that primary. It defers classification of primary notifications
+received during the pass until the pass returns, closing the race where a watch
+arrives before `mutate` returns. Related triggers keep their own queue entries.
+The wrapper forwards all storage operations to the original store and does not
+change persisted resource or event formats. A separately held store handle remains
+an external writer.

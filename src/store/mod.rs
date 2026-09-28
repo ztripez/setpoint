@@ -94,8 +94,8 @@ pub type Watch = BoxStream<'static, Result<WatchEvent, StoreError>>;
 pub struct Schedule {
     /// Resource to reread when due.
     pub uid: ResourceId,
-    /// Revision read at the beginning of the reconciliation that scheduled this work.
-    /// A changed revision overrides the deadline during startup recovery.
+    /// Revision acknowledged by the pass, including its own completed status writes.
+    /// A later revision overrides the deadline during startup recovery.
     pub revision: u64,
     /// Earliest intended retry time, in UTC.
     pub due_at: DateTime<Utc>,

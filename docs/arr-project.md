@@ -33,6 +33,13 @@ need is the optional `schema` feature on Setpoint's canonical `ResourceRef`, so
 ARR can derive spec schemas without copying that type. A non-media schema test
 in this repository covers that feature; runtime and persistence behavior are unchanged.
 
+The [HTTP acquisition slice](../../arr/docs/fifth-slice.md) adds verified streaming
+downloads behind the same television/music artifact contract. It reproduced a
+generic retry failure: a controller's own progress writes could override backoff.
+Setpoint now acknowledges those status revisions when scheduling the next pass,
+while external and related changes still wake it. The reproduced failure and
+domain-independent coverage are recorded in [reliability evidence](reliability.md).
+
 ## Framework feedback
 
 ARR should deliver useful application features and use their acceptance cases to

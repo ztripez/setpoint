@@ -1,6 +1,7 @@
 //! Controllers, delayed deduplicated work, error policy, and coordinated shutdown.
 
 mod controller;
+mod observed_store;
 mod queue;
 
 use std::{collections::HashSet, error::Error, sync::Arc, time::Duration};
@@ -78,6 +79,10 @@ pub trait Reconciler<S: ResourceSpec>: Send + Sync + 'static {
     type Error: Error + Send + Sync + 'static;
 
     /// Reconcile a fresh authoritative snapshot and return scheduling intent.
+    ///
+    /// Own status mutations through this supplied store are acknowledged by the
+    /// pass and do not wake it again. Return an explicit requeue action if needed.
+    /// Spec/lifecycle changes and writes through other handles still cause work.
     /// # Errors
     /// Application errors invoke `error_policy`; they never implicitly mutate spec.
     async fn reconcile(

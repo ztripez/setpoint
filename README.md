@@ -104,6 +104,12 @@ The scheduler keeps the earliest outstanding deadline for each resource. A contr
 
 `AwaitChange` stops timer retries, `RequeueNow` schedules another pass, and `RequeueAfter` sets a deadline that new state can preempt. Override `Reconciler::error_policy` for fixed delay, immediate retry, or waiting for change. The default doubles from one second to a 60-second cap and resets on success.
 
+Status writes made through the store passed to `reconcile` are acknowledged by that
+pass and do not immediately wake the same controller. Use the returned action to
+request its next pass. External writes, related-resource changes, and the
+controller's own spec/lifecycle edits still wake it. Mutations through a separately
+held store handle are treated as external writes.
+
 SQLite stores delayed work by controller, resource, and revision. Startup lists every resource: matching saved revisions retain their deadline; changed revisions and resources without a saved deadline run immediately. An in-flight attempt leaves its old due record until completion, so a restart retries unfinished work. In-memory stores have the same semantics while the store handle survives, but do not survive process exit.
 
 Graceful cancellation stops dispatch and waits for active reconciliations to finish and save their schedules. Store/watch failures and task panics signal peer controllers to stop before draining active work, then return an error. Applications decide whether to restart the runtime. Reconcilers must return for graceful shutdown to complete; dropping the runtime future aborts tasks. Already-started blocking SQLite operations can still commit after caller cancellation and publish their local notifications from the database worker.

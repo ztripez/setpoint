@@ -13,7 +13,11 @@ use tokio::{task::JoinSet, time::Instant};
 use tokio_util::sync::CancellationToken;
 use tracing::Instrument;
 
-use super::{Action, Reconciler, RuntimeError, queue::Queue};
+use super::{
+    Action, Reconciler, RuntimeError,
+    observed_store::{ObservedStore, OwnWrites},
+    queue::Queue,
+};
 use crate::{
     ResourceId, ResourceRef, ResourceSpec, Schedule, Store, StoreError, Watch, WatchEvent,
 };
@@ -172,6 +176,7 @@ impl<S: ResourceSpec, R: Reconciler<S>> Controller<S, R> {
 struct Completion {
     uid: ResourceId,
     revision: u64,
+    own_writes: OwnWrites,
     action: Action,
     failures: u32,
 }
@@ -181,6 +186,7 @@ struct Runner<S: ResourceSpec, R: Reconciler<S>> {
     queue: Queue,
     active: HashSet<ResourceId>,
     seen: HashMap<ResourceId, u64>,
+    pending_primary: HashMap<ResourceId, HashSet<u64>>,
     failures: HashMap<ResourceId, u32>,
     tasks: JoinSet<Result<Completion, RuntimeError>>,
     completed: u64,
@@ -193,6 +199,7 @@ impl<S: ResourceSpec, R: Reconciler<S>> Runner<S, R> {
             queue: Queue::default(),
             active: HashSet::new(),
             seen: HashMap::new(),
+            pending_primary: HashMap::new(),
             failures: HashMap::new(),
             tasks: JoinSet::new(),
             completed: 0,
@@ -232,8 +239,10 @@ impl<S: ResourceSpec, R: Reconciler<S>> Runner<S, R> {
         for resource in self.controller.store.list().await? {
             let uid = resource.metadata.uid;
             let revision = resource.metadata.revision;
-            if all || self.seen.get(&uid) != Some(&revision) {
+            if all {
                 self.queue.schedule(uid, Instant::now());
+            } else if self.seen.get(&uid) != Some(&revision) {
+                self.primary_changed(uid, revision);
             }
             current.insert(uid, revision);
         }
@@ -266,12 +275,25 @@ impl<S: ResourceSpec, R: Reconciler<S>> Runner<S, R> {
                 if let Some(resource) = self.controller.store.get(reference.uid).await? {
                     let revision = resource.metadata.revision;
                     if self.seen.insert(reference.uid, revision) != Some(revision) {
-                        self.queue.schedule(reference.uid, Instant::now());
+                        self.primary_changed(reference.uid, revision);
                     }
                 }
             }
         }
         Ok(())
+    }
+
+    fn primary_changed(&mut self, uid: ResourceId, revision: u64) {
+        if self.active.contains(&uid) {
+            // A watch can arrive before the mutating call returns. Classify it only
+            // once the pass reports which status revisions it actually committed.
+            self.pending_primary
+                .entry(uid)
+                .or_default()
+                .insert(revision);
+        } else {
+            self.queue.schedule(uid, Instant::now());
+        }
     }
 
     fn dispatch(&mut self) {
@@ -291,11 +313,18 @@ impl<S: ResourceSpec, R: Reconciler<S>> Runner<S, R> {
                         return Ok(Completion {
                             uid,
                             revision: 0,
+                            own_writes: OwnWrites::default(),
                             action: Action::AwaitChange,
                             failures: 0,
                         });
                     };
                     let revision = resource.metadata.revision;
+                    let writes = Arc::new(tokio::sync::Mutex::new(OwnWrites::default()));
+                    let store = Arc::new(ObservedStore {
+                        inner: store,
+                        uid,
+                        writes: writes.clone(),
+                    });
                     let (action, failures) =
                         match reconciler.reconcile(resource.clone(), store).await {
                             Ok(action) => (action, 0),
@@ -314,9 +343,11 @@ impl<S: ResourceSpec, R: Reconciler<S>> Runner<S, R> {
                         failures,
                         "reconciliation completed"
                     );
+                    let own_writes = std::mem::take(&mut *writes.lock().await);
                     Ok(Completion {
                         uid,
                         revision,
+                        own_writes,
                         action,
                         failures,
                     })
@@ -330,16 +361,43 @@ impl<S: ResourceSpec, R: Reconciler<S>> Runner<S, R> {
         let Completion {
             uid,
             revision,
+            own_writes,
             action,
             failures,
         } = completion;
         self.active.remove(&uid);
+        let external_primary = self.pending_primary.remove(&uid).is_some_and(|revisions| {
+            revisions
+                .iter()
+                .any(|value| !own_writes.status_revisions.contains(value))
+        });
+        if external_primary || own_writes.needs_requeue {
+            self.queue.schedule(uid, Instant::now());
+        }
+        // Acknowledge status revisions produced through the supplied store. This
+        // also suppresses their late buffered notifications. Related triggers keep
+        // their independent queue entries and still override delayed work.
+        let revision = own_writes
+            .status_revisions
+            .into_iter()
+            .max()
+            .unwrap_or(revision)
+            .max(revision);
+        if let Some(seen) = self.seen.get_mut(&uid) {
+            *seen = (*seen).max(revision);
+        }
         if failures == 0 {
             self.failures.remove(&uid);
         } else {
             self.failures.insert(uid, failures);
         }
         self.completed = self.completed.saturating_add(1);
+        // Persist the preemption as well as retaining it in the live queue, so a
+        // restart cannot restore a delay that an external trigger already beat.
+        let action = match action {
+            Action::RequeueAfter(_) if self.queue.contains(uid) => Action::RequeueNow,
+            action => action,
+        };
         match action {
             Action::AwaitChange => {
                 self.controller

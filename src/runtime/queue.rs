@@ -53,6 +53,10 @@ impl Queue {
     pub fn len(&self) -> usize {
         self.keys.len()
     }
+
+    pub fn contains(&self, uid: ResourceId) -> bool {
+        self.keys.contains_key(&uid)
+    }
 }
 
 #[cfg(test)]
