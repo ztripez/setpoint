@@ -8,6 +8,8 @@ One `setpoint` crate provides `model`, `store`, and `runtime` modules. SQLite is
 
 The Cargo workspace also contains the [`setpoint-media` reference consumer](../consumers/media/README.md). It depends on the public Setpoint API and owns its media item/import job models, filesystem rules, and CLI. The root package remains the default workspace member so core builds without SQLite are still independently checked. Workspace validation also builds and tests the consumer with SQLite.
 
+The [ARR project direction](arr-project.md) describes a larger application using Setpoint, with media contracts and implementations owned by that project. Working application cases should identify framework gaps; a generic regression case in Setpoint and the corresponding ARR acceptance case should justify and verify each framework change.
+
 `Resource<S>` is the canonical resource representation in memory and in SQLite JSON records. `S: ResourceSpec` declares a stable kind discriminator and its typed observed-data payload. `Status<S::Status>` owns the common condition and observed-generation fields. There are no separate backend DTOs or domain-specific types in the framework.
 
 One shared transition function owns generation, revision, status validation, finalizers, and deletion semantics. Backends provide the atomic boundary: a short async mutex in memory and an immediate SQLite transaction on a blocking worker. Resource metadata is only writable through these transitions.

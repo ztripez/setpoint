@@ -162,6 +162,8 @@ cargo run --locked -p setpoint-media -- /path/to/state run
 
 Use `show` for item status and `jobs` for copy progress. Optional `probe <item-uid>` requests use local ffprobe to extract metadata; `probes` reports their results and failures. See the consumer README for editing intent, deleting imports, and provider requirements.
 
+The separate [ARR project](docs/arr-project.md) is scaffolded in a sibling repository with a local Setpoint dependency. Its planned increments will test distinct television/music models, shared artifacts, provider replacement, and recovery, with concrete consumer needs driving generic framework improvements. The current local importer is the starting evidence; ARR's broader contracts and integrations are not implemented.
+
 ## Future package distribution
 
 Future extension distribution is tracked in the [package-layer direction](docs/package-layer.md). OCI artifacts are a candidate to evaluate with `oci-client` and `oci-spec` when that layer is designed. Package and distribution concerns stay above the core/kernel; this MVP adds no OCI dependency or extension loader.

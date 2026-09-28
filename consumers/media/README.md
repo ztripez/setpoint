@@ -4,6 +4,8 @@
 
 The application is a separate Cargo package and depends only on Setpoint's public API. All media types, relationships, paths, and import rules live here.
 
+The separate [ARR project](../../docs/arr-project.md) uses this consumer's implementation experience to develop a broader media application. This importer's path-based `MediaItem` is specific to local copying; it does not define ARR's future entity, artifact, or location contracts.
+
 ## Run
 
 From the repository root, using a dedicated state directory and an existing source file:
