@@ -14,7 +14,9 @@ setpoint = { path = "../setpoint", features = ["sqlite"] }
 The ARR repository owns its [development setup](../../arr/README.md),
 [architecture and milestones](../../arr/docs/architecture.md), and
 [original design draft](../../arr/docs/design-draft.md). These links require the
-sibling checkout. Media resources and controllers are not implemented in ARR yet.
+sibling checkout. ARR's first slice registers existing local files, inspects them
+with ffprobe, and reconciles user-selected artifacts against episode intent.
+Managed importing and the broader media architecture remain planned.
 
 ## Framework feedback
 
