@@ -1,0 +1,29 @@
+[package]
+name = "media-label-guest"
+version = "0.1.0"
+edition = "2024"
+description = "Pure media tag label WebAssembly component"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+test = false
+doctest = false
+
+[features]
+title-first = []
+
+[dependencies]
+serde_json = { version = "1", default-features = false, features = ["alloc"] }
+wit-bindgen = { version = "0.53.1", default-features = false, features = ["macros", "realloc", "std"] }
+
+# wit-bindgen emits the canonical ABI's unsafe exports. Only that generated
+# module may use unsafe; handwritten guest code retains deny below.
+[lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"

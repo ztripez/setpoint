@@ -1,0 +1,26 @@
+[package]
+name = "cargo-setpoint"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.93"
+description = "Scaffold, build, verify, and test Setpoint WASM modules"
+publish = false
+
+[dependencies]
+anyhow = "1"
+cargo_metadata = "0.20"
+clap = { version = "4", features = ["derive"] }
+semver = { version = "1", features = ["serde"] }
+serde_json = "1"
+setpoint-module = { path = "../../extensions/module" }
+setpoint-wasm = { path = "../../extensions/wasm" }
+sha2 = "0.10"
+tempfile = "3"
+tokio = { version = "1", features = ["rt-multi-thread"] }
+wit-component = "0.245.1"
+
+[dev-dependencies]
+wat = "1"
+
+[lints]
+workspace = true

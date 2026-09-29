@@ -1,0 +1,22 @@
+[package]
+name = "setpoint-wasm"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.93"
+description = "Bounded local WebAssembly component execution for Setpoint consumers"
+publish = false
+
+[dependencies]
+sha2 = "0.10"
+thiserror = "2"
+tokio = { version = "1", features = ["rt", "sync"] }
+wasmtime = { version = "45.0.3", default-features = false, features = ["std", "runtime", "cranelift", "component-model"] }
+
+[dev-dependencies]
+anyhow = "1"
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt", "time"] }
+wat = "1"
+
+[lints]
+workspace = true
