@@ -181,15 +181,53 @@ Use `show` for item status and `jobs` for copy progress. Optional `probe <item-u
 
 The separate [ARR project](docs/arr-project.md) uses a sibling repository and a local Setpoint dependency. Its first slice registers existing files, inspects them with ffprobe, and reconciles selected artifacts against episode intent. Later increments will test distinct television/music models, managed imports, provider replacement, and broader recovery behavior, with concrete consumer needs driving generic framework improvements.
 
+## Module toolchain
+
+[`cargo-setpoint`](tools/cargo-setpoint/README.md) creates independent Rust modules,
+builds validated WASM component bundles, and runs byte-fixture tests. It supplies
+`new`, `doctor`, `build`, `verify`, `run`, and `test` commands. Install it with
+`cargo install --locked --path tools/cargo-setpoint`, or use
+`cargo run --locked -p cargo-setpoint -- <command>` during development.
+
+## REST/SSE daemon
+
+[`setpoint-daemon`](daemon/README.md) hosts durable, digest-pinned module invocations
+with SQLite, desired-spec REST mutations, kind/schema/module discovery, activity
+history, and SSE invalidation streams. It binds to loopback and coordinates one
+local controller runtime per database.
+
+```sh
+cargo run --locked -p setpoint-daemon -- \
+  --database /path/to/state.sqlite --module echo=/path/to/module-bundle
+```
+
+The [daemon guide](daemon/README.md) includes a complete scaffold/build/run example,
+API requests, revision handling, SSE resynchronization, and restart behavior.
+The shared [`setpoint-server` library](server/README.md) exposes existing typed
+application stores, async admission, and optional frontend hosting. ARR and the
+WASM daemon use the same REST/SSE implementation; the kernel remains independent
+of HTTP and WASM.
+
+## WASM extension consumer
+
+The separate [WASM media-label consumer](consumers/wasm-labels/README.md) runs
+local digest-pinned components through the optional `setpoint-wasm` host crate.
+It persists input tags and policy selection, validates results, and supports
+replacement without rebuilding the host. Guest failures use normal durable retries.
+The kernel has no WASM dependency. The interface remains a provisional pure
+transformation contract, with no guest access to resource stores or external I/O.
+
 ## Future package distribution
 
-Future extension distribution is tracked in the [package-layer direction](docs/package-layer.md). OCI artifacts are a candidate to evaluate with `oci-client` and `oci-spec` when that layer is designed. Package and distribution concerns stay above the core/kernel; this MVP adds no OCI dependency or extension loader.
+Future extension distribution is tracked in the [package-layer direction](docs/package-layer.md). OCI artifacts are a candidate to evaluate with `oci-client` and `oci-spec` when that layer is designed. Package and distribution concerns stay above the core/kernel; this MVP adds no OCI dependency. The optional WASM consumer loads local components independently of package distribution.
 
 ## Development and evidence
 
 Workspace consumer tests require `ffmpeg` and `ffprobe` on PATH; core-only tests do not.
 
 ```sh
+rustup target add wasm32-unknown-unknown
+scripts/build-wasm-components.sh
 cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 cargo clippy --locked --all-targets --no-default-features -- -D warnings
@@ -200,4 +238,4 @@ RUSTDOCFLAGS='-D warnings' cargo doc --locked --workspace --all-features --no-de
 
 Tests exercise the shared store contract, competing status writers, finalizer races, silent notifications, watch lag, cross-connection notifications, deadlines, backoff, dependency wakeups, and shutdown. SQLite tests abort callers during writes and inject a rejected update. A process test kills active reconciliations at finalizer, external-write, and cleanup boundaries, then verifies recovery against the latest intent. The `FileReplica` suite also exercises partial writes and unlink-before-checkpoint windows. See the [reliability evidence](docs/reliability.md) for the reproduced failures and coverage limits. This is not exhaustive power-loss testing or distributed-controller validation.
 
-See [implementation decisions and upstream references](docs/implementation.md). SQLite uses a dedicated database, WAL, FULL synchronous commits, and foreign-key cleanup. All database operations run off async worker threads. List/event queries are currently unpaginated, events have no automatic retention, and application payload migrations remain application-owned. No distributed locks, leases, leader election, network service, or metrics exporter are included.
+See [implementation decisions and upstream references](docs/implementation.md). SQLite uses a dedicated database, WAL, FULL synchronous commits, and foreign-key cleanup. All database operations run off async worker threads. List/event queries are currently unpaginated, events have no automatic retention, and application payload migrations remain application-owned. The optional daemon supplies a local HTTP service and process ownership lock. No distributed locks, leases, leader election, or metrics exporter are included.

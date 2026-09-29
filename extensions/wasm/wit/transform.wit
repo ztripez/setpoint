@@ -1,0 +1,7 @@
+package setpoint:extension@0.1.0;
+
+/// Provisional pure transformation boundary. The consumer defines and validates
+/// the input/output byte format. No filesystem, network, clock, or store imports.
+world transform {
+    export run: func(input: list<u8>) -> result<list<u8>, string>;
+}

@@ -1,6 +1,12 @@
 # Future package layer and OCI distribution
 
-Status: architectural direction; package and extension APIs are not designed or implemented.
+Status: architectural direction; package/distribution APIs are not implemented.
+The [module toolchain](../tools/cargo-setpoint/README.md) now supplies local build
+bundles with a versioned descriptor, package identity, component size, and digest.
+This concrete format is independent of future installation and registry APIs.
+The [WASM media-label prototype](../consumers/wasm-labels/README.md) separately
+implements local, digest-pinned pure component execution. Its provisional WIT
+interface does not define package installation or registry transport.
 
 OCI artifacts are a promising candidate for future extension distribution. Evaluate `oci-client` and `oci-spec` when a concrete consumer drives the package-layer design. This direction adds no OCI dependency or extension loader to the Setpoint core/kernel.
 
@@ -12,7 +18,7 @@ OCI artifacts are a promising candidate for future extension distribution. Evalu
 | Future package layer | Define and validate the package manifest, content identity, compatibility requirements, and local package materialization. |
 | Setpoint core/kernel | Maintain resource state, reconciliation, scheduling, conditions, events, and lifecycle. |
 
-The dependency direction is from the optional package/distribution components toward Setpoint. The kernel must remain usable without a registry, package resolver, OCI types, or a chosen extension execution model. Packaging data or executable content does not by itself define how that content is activated; a native plugin ABI, WASM runtime, or other loader requires a separate decision.
+The dependency direction is from the optional package/distribution components toward Setpoint. The kernel must remain usable without a registry, package resolver, OCI types, or a chosen extension execution model. Packaging data or executable content does not by itself define how that content is activated; execution requires a separate decision. The WASM prototype makes that decision for one pure media-label consumer while leaving package distribution independent.
 
 The existing `ResourceSpec`, `Store`, and `Reconciler` contracts are sufficient preparation today. A future package controller can represent desired installation and observed progress in its own resources and use ordinary finalizers for cleanup. Package behavior does not require new fields in kernel metadata or new methods on the resource store.
 
@@ -24,7 +30,7 @@ The existing `ResourceSpec`, `Store`, and `Reconciler` contracts are sufficient 
 - Put package schema versions and required host/API capabilities in the package contract. Choose their concrete representation with the first consumer; do not reserve speculative kernel fields now.
 - Treat SQLite's resource JSON as an internal persistence representation. Distribution manifests must not inherit live resource timestamps, status, or revisions merely because resources already support Serde.
 
-These are design constraints for later work, not new public Rust interfaces. No placeholder crates, resolver traits, registry clients, or package schemas are needed in the current MVP.
+The module toolchain implements the concrete local build descriptor needed today. Installation resources, dependency resolution, capability negotiation, and registry transport remain future work; they should extend this boundary only when a consumer needs them.
 
 ## Candidate evaluation
 

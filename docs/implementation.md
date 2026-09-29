@@ -16,7 +16,7 @@ One shared transition function owns generation, revision, status validation, fin
 
 ## Future package distribution
 
-[The package-layer direction](package-layer.md) records OCI artifacts as a candidate for future extension distribution, with `oci-client` and `oci-spec` to be evaluated when that layer is designed. Package manifests, content identity, compatibility, and registry transport belong above the kernel. The existing resource/controller boundary provides the preparation needed now; no OCI dependencies, package types, or extension-loading mechanisms are added to the MVP.
+[The package-layer direction](package-layer.md) records OCI artifacts as a candidate for future extension distribution, with `oci-client` and `oci-spec` to be evaluated when that layer is designed. Package manifests, content identity, compatibility, and registry transport belong above the kernel. The existing resource/controller boundary provides the preparation needed now; no OCI dependencies or package types are added to the kernel. The separate [WASM prototype](../consumers/wasm-labels/README.md) loads pinned local components without changing the kernel.
 
 ## Upstream study
 
@@ -76,3 +76,26 @@ arrives before `mutate` returns. Related triggers keep their own queue entries.
 The wrapper forwards all storage operations to the original store and does not
 change persisted resource or event formats. A separately held store handle remains
 an external writer.
+
+
+## Optional daemon and module boundary
+
+`setpoint-server` registers existing typed stores behind a generic client interface,
+shared by HTTP and application CLI operations. Async admission validates and
+normalizes the canonical spec before mutation. It
+serializes canonical `Resource<S>` values and exposes desired-spec replacement and
+deletion with required revision checks. Status/finalizers remain controller-owned.
+SSE wraps store watches as invalidation/resync hints, installing watches before its
+initial resync; clients reread authoritative state on reconnect or loss. Stream
+failure is explicit and shutdown cancels open subscriptions.
+
+ARR embeds this transport for its native modules, including kind descriptions,
+spec schemas, nested errors, filtered history, and optional frontend serving.
+
+The standalone `setpoint-daemon` runtime owns a SQLite-backed pure WASM invocation kind. The catalog
+is operator-configured, admission pins component identity, and every run checks
+bytes again. Status and activity commit atomically. Bundle descriptors and
+verification are canonical in `setpoint-module`, shared with `cargo-setpoint`.
+Neither dependency enters the kernel. The daemon adds local advisory process
+ownership and bounded HTTP/runtime draining, without changing the embedded runtime's
+ownership or persistence contracts. See [the daemon contract](../daemon/README.md).
