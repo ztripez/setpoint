@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeMap,
     marker::PhantomData,
     path::Path,
     sync::{Arc, Mutex},
@@ -39,7 +40,8 @@ PRAGMA user_version = 1;
 /// Uses WAL, foreign keys, FULL synchronous commits, a five-second busy timeout,
 /// and immediate write transactions. All `SQLite` work runs in `spawn_blocking`.
 /// A dedicated Setpoint database is required; unknown schema versions are rejected.
-/// Cross-connection watches poll `data_version` every 250 ms and emit `Resync`.
+/// Cross-connection watches poll `data_version` every 250 ms and emit `Resync`
+/// only when this kind's resource identities or revisions have changed.
 /// Cancelling a write future does not cancel a started database operation. A commit
 /// still publishes its local notification from the database worker.
 #[derive(Clone)]
@@ -104,6 +106,37 @@ impl<S: ResourceSpec> SqliteStore<S> {
             Ok(connection.query_row("PRAGMA data_version", [], |row| row.get(0))?)
         })
         .await
+    }
+
+    async fn resource_revisions(&self) -> Result<BTreeMap<ResourceId, u64>, StoreError> {
+        Ok(self
+            .list()
+            .await?
+            .into_iter()
+            .map(|resource| (resource.metadata.uid, resource.metadata.revision))
+            .collect())
+    }
+
+    // A local notification already wakes its consumers. Acknowledge only its
+    // resource so concurrent changes to other resources still produce a resync.
+    async fn acknowledge_notification(
+        &self,
+        event: &WatchEvent,
+        revisions: &mut BTreeMap<ResourceId, u64>,
+    ) -> Result<(), StoreError> {
+        match event {
+            WatchEvent::Added(reference)
+            | WatchEvent::Modified(reference)
+            | WatchEvent::Deleted(reference) => {
+                if let Some(resource) = self.get(reference.uid).await? {
+                    revisions.insert(reference.uid, resource.metadata.revision);
+                } else {
+                    revisions.remove(&reference.uid);
+                }
+            }
+            WatchEvent::Resync => *revisions = self.resource_revisions().await?,
+        }
+        Ok(())
     }
 
     fn notify(notifications: &broadcast::Sender<WatchEvent>, event: WatchEvent) {
@@ -211,6 +244,7 @@ impl<S: ResourceSpec> Store<S> for SqliteStore<S> {
     async fn watch(&self) -> Result<Watch, StoreError> {
         let mut receiver = self.notifications.subscribe();
         let mut version = self.data_version().await?;
+        let mut revisions = self.resource_revisions().await?;
         let store = self.clone();
         Ok(async_stream::stream! {
             yield Ok(WatchEvent::Resync);
@@ -219,12 +253,34 @@ impl<S: ResourceSpec> Store<S> for SqliteStore<S> {
             loop {
                 tokio::select! {
                     event = receiver.recv() => match event {
-                        Ok(event) => yield Ok(event),
-                        Err(broadcast::error::RecvError::Lagged(_)) => yield Ok(WatchEvent::Resync),
+                        Ok(event) => {
+                            if let Err(error) = store.acknowledge_notification(&event, &mut revisions).await {
+                                yield Err(error);
+                                break;
+                            }
+                            yield Ok(event);
+                        },
+                        Err(broadcast::error::RecvError::Lagged(_)) => {
+                            match store.resource_revisions().await {
+                                Ok(current) => revisions = current,
+                                Err(error) => { yield Err(error); break; }
+                            }
+                            yield Ok(WatchEvent::Resync);
+                        },
                         Err(broadcast::error::RecvError::Closed) => break,
                     },
                     _ = interval.tick() => match store.data_version().await {
-                        Ok(current) if current != version => { version = current; yield Ok(WatchEvent::Resync); },
+                        Ok(current) if current != version => {
+                            version = current;
+                            match store.resource_revisions().await {
+                                Ok(current) if current != revisions => {
+                                    revisions = current;
+                                    yield Ok(WatchEvent::Resync);
+                                },
+                                Ok(_) => {},
+                                Err(error) => { yield Err(error); break; }
+                            }
+                        },
                         Ok(_) => {},
                         Err(error) => { yield Err(error); break; }
                     }

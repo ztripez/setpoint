@@ -41,3 +41,23 @@ primary edits, related-resource changes, and its own spec/lifecycle mutations.
 Regression cases cover backoff, saved-revision restart, external interruption of
 the delay, related wakeups during an active pass, and a spec edit followed by a
 status write. ARR retains the HTTP request-count acceptance case.
+
+## SQLite resource watch isolation (2026-10-04)
+
+An ARR history-write fault exposed repeated retries despite exponential backoff.
+SQLite's database-wide `data_version` changed when retry schedules were saved;
+other typed handles emitted resyncs even though their resources were unchanged.
+Related watches then preempted the failing controller's retry deadline.
+
+Three isolated regressions reproduced notifications caused by schedule writes,
+history writes and another resource kind. A controller-level regression reproduced
+nine attempts in two seconds with no relevant resource changes. Watches now compare
+canonical resource identities and revisions before emitting a cross-connection
+resync. Local notifications acknowledge only their own identity, preserving
+concurrent external changes to other resources.
+
+[Watch isolation tests](../tests/sqlite_watch_scope.rs) verify those exclusions,
+external create/update/delete, local acknowledgement and concurrent external
+changes. The [runtime regression](../tests/sqlite_watch_scope/runtime.rs) checks
+that saving a retry schedule cannot sustain immediate retries through a related
+watch. The change adds no schema migration or application-specific behavior.
