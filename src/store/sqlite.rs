@@ -41,7 +41,9 @@ PRAGMA user_version = 1;
 /// and immediate write transactions. All `SQLite` work runs in `spawn_blocking`.
 /// A dedicated Setpoint database is required; unknown schema versions are rejected.
 /// Cross-connection watches poll `data_version` every 250 ms and emit `Resync`
-/// only when this kind's resource identities or revisions have changed.
+/// only when this kind's resource identities or revisions have changed. A derived
+/// covering index supplies watch revisions without decoding application payloads.
+/// Opening an existing schema-v1 database creates this index without rewriting resources.
 /// Cancelling a write future does not cancel a started database operation. A commit
 /// still publishes its local notification from the database worker.
 #[derive(Clone)]
@@ -77,6 +79,11 @@ impl<S: ResourceSpec> SqliteStore<S> {
                     )));
                 }
             }
+            // Derived acceleration only: body remains authoritative, including for older writers.
+            transaction.execute_batch(
+                "CREATE INDEX IF NOT EXISTS resources_watch_revision
+                 ON resources(kind, uid, body -> '$.metadata.revision');",
+            )?;
             transaction.commit()?;
             Ok::<_, StoreError>(connection)
         })
@@ -109,12 +116,43 @@ impl<S: ResourceSpec> SqliteStore<S> {
     }
 
     async fn resource_revisions(&self) -> Result<BTreeMap<ResourceId, u64>, StoreError> {
-        Ok(self
-            .list()
-            .await?
-            .into_iter()
-            .map(|resource| (resource.metadata.uid, resource.metadata.revision))
-            .collect())
+        self.call(|connection| {
+            let mut statement = connection.prepare_cached(
+                "SELECT uid, body -> '$.metadata.revision'
+                 FROM resources INDEXED BY resources_watch_revision
+                 WHERE kind = ?1 ORDER BY uid",
+            )?;
+            statement
+                .query_map([S::KIND], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })?
+                .map(|row| {
+                    let (uid, revision) = row?;
+                    let uid = uid.parse().map_err(|error| {
+                        StoreError::Invalid(format!("invalid stored resource identity: {error}"))
+                    })?;
+                    Ok((uid, serde_json::from_str(&revision)?))
+                })
+                .collect()
+        })
+        .await
+    }
+
+    async fn resource_revision(&self, uid: ResourceId) -> Result<Option<u64>, StoreError> {
+        self.call(move |connection| {
+            let revision: Option<String> = connection
+                .prepare_cached(
+                    "SELECT body -> '$.metadata.revision'
+                 FROM resources INDEXED BY resources_watch_revision
+                 WHERE kind = ?1 AND uid = ?2",
+                )?
+                .query_row(params![S::KIND, uid.to_string()], |row| row.get(0))
+                .optional()?;
+            revision
+                .map(|value| serde_json::from_str(&value).map_err(StoreError::from))
+                .transpose()
+        })
+        .await
     }
 
     // A local notification already wakes its consumers. Acknowledge only its
@@ -128,8 +166,8 @@ impl<S: ResourceSpec> SqliteStore<S> {
             WatchEvent::Added(reference)
             | WatchEvent::Modified(reference)
             | WatchEvent::Deleted(reference) => {
-                if let Some(resource) = self.get(reference.uid).await? {
-                    revisions.insert(reference.uid, resource.metadata.revision);
+                if let Some(revision) = self.resource_revision(reference.uid).await? {
+                    revisions.insert(reference.uid, revision);
                 } else {
                     revisions.remove(&reference.uid);
                 }

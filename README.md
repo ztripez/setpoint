@@ -90,6 +90,11 @@ SQLite watches compare this kind's resource identities and revisions after detec
 a cross-connection database write. History, retry schedules and other kinds do not
 invalidate an unchanged resource collection. Local notifications remain immediate;
 external resource changes still produce a resync within the polling interval.
+Revision comparisons and local notification acknowledgements use a covering index
+computed from canonical resource JSON. They do not deserialize application specs
+or statuses. Opening an existing schema-v1 database adds this derived index without
+rewriting resources; SQLite maintains it for every writer. Ordinary `get`/`list`
+reads still perform full typed decoding, and invalid watch revisions fail visibly.
 
 ## Mutation and scheduling contract
 

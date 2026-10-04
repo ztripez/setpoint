@@ -418,6 +418,8 @@ async fn sqlite_rejects_unknown_schema_and_surfaces_corruption() -> anyhow::Resu
     let worker_path = path.clone();
     tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
         let connection = rusqlite::Connection::open(worker_path)?;
+        // Bypass the derived JSON expression index to inject actual malformed storage.
+        connection.execute_batch("DROP INDEX resources_watch_revision;")?;
         connection.execute("UPDATE resources SET body = '{invalid json'", [])?;
         Ok(())
     })
