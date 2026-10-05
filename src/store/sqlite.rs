@@ -39,6 +39,8 @@ PRAGMA user_version = 1;
 ///
 /// Uses WAL, foreign keys, FULL synchronous commits, a five-second busy timeout,
 /// and immediate write transactions. All `SQLite` work runs in `spawn_blocking`.
+/// Clones await connection admission asynchronously before dispatching a worker,
+/// so requests queued behind one connection cannot exhaust the blocking pool.
 /// A dedicated Setpoint database is required; unknown schema versions are rejected.
 /// Cross-connection watches poll `data_version` every 250 ms and emit `Resync`
 /// only when this kind's resource identities or revisions have changed. A derived
@@ -49,6 +51,8 @@ PRAGMA user_version = 1;
 #[derive(Clone)]
 pub struct SqliteStore<S: ResourceSpec> {
     connection: Arc<Mutex<Connection>>,
+    // Admission waits on async tasks; the connection mutex retains worker-panic poisoning.
+    worker_admission: Arc<tokio::sync::Mutex<()>>,
     notifications: broadcast::Sender<WatchEvent>,
     spec: PhantomData<S>,
 }
@@ -91,6 +95,7 @@ impl<S: ResourceSpec> SqliteStore<S> {
         let (notifications, _) = broadcast::channel(256);
         Ok(Self {
             connection: Arc::new(Mutex::new(connection)),
+            worker_admission: Arc::new(tokio::sync::Mutex::new(())),
             notifications,
             spec: PhantomData,
         })
@@ -100,10 +105,19 @@ impl<S: ResourceSpec> SqliteStore<S> {
         &self,
         operation: impl FnOnce(&mut Connection) -> Result<T, StoreError> + Send + 'static,
     ) -> Result<T, StoreError> {
+        let admission = Arc::clone(&self.worker_admission);
         let connection = Arc::clone(&self.connection);
-        tokio::task::spawn_blocking(move || {
-            let mut guard = connection.lock().map_err(|_| StoreError::Poisoned)?;
-            operation(&mut guard)
+        // A watch can remain unpolled while its controller awaits another store
+        // operation. Drive admission independently so a granted FIFO waiter cannot
+        // strand the connection behind that suspended watch future.
+        tokio::spawn(async move {
+            let admission = admission.lock_owned().await;
+            tokio::task::spawn_blocking(move || {
+                let _admission = admission;
+                let mut guard = connection.lock().map_err(|_| StoreError::Poisoned)?;
+                operation(&mut guard)
+            })
+            .await?
         })
         .await?
     }

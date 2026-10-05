@@ -174,3 +174,56 @@ async fn rejected_sqlite_update_rolls_back_without_a_notification() -> anyhow::R
     );
     Ok(())
 }
+
+#[test]
+fn queued_connection_reads_do_not_starve_unrelated_database_work() -> anyhow::Result<()> {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .max_blocking_threads(2)
+        .enable_all()
+        .build()?;
+    runtime.block_on(async {
+        let dir = tempfile::tempdir()?;
+        let busy = Arc::new(SqliteStore::<Value>::open(dir.path().join("busy.sqlite")).await?);
+        let independent = SqliteStore::<Value>::open(dir.path().join("independent.sqlite")).await?;
+        let (release, receiver) = mpsc::channel();
+        let gate = Arc::new(SerializationGate {
+            entered: Notify::new(),
+            release: Mutex::new(receiver),
+        });
+        let writer = busy.clone();
+        let spec = Value {
+            number: 1,
+            gate: Some(gate.clone()),
+        };
+        let write = tokio::spawn(async move { writer.create(spec, None).await });
+        tokio::time::timeout(Duration::from_secs(2), gate.entered.notified()).await?;
+        // Poll each future to its first suspension: all requests are queued while
+        // the first worker holds this connection, without relying on task timing.
+        let mut reads: Vec<_> = (0..32).map(|_| Box::pin(busy.list())).collect();
+        for read in &mut reads {
+            assert!(futures::poll!(read.as_mut()).is_pending());
+        }
+        let outcome = tokio::time::timeout(Duration::from_millis(500), independent.list()).await;
+        // Always release the held worker before reporting a failed assertion.
+        release.send(())?;
+        write.await??;
+        // Suspended read futures must not strand FIFO admission ahead of a later
+        // call, as happens when a controller temporarily stops polling a watch.
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(1), busy.list())
+                .await??
+                .len(),
+            1
+        );
+        for read in reads {
+            assert_eq!(read.await?.len(), 1);
+        }
+        assert!(
+            outcome
+                .context("queued readers exhausted the blocking pool")??
+                .is_empty()
+        );
+        Ok(())
+    })
+}

@@ -86,6 +86,12 @@ It adds no registry, admission policy, or runtime behavior to Setpoint.
 
 `Controller::watches(related_store.watch().await?, mapper)` adds a dependency watch. The mapper receives kind/UID references, including deleted identities, and returns primary resource IDs. Resyncs of a related watch requeue all primaries. For small collections whose relationships cannot be determined from references alone, `Controller::watches_all(watch)` rescans and requeues all primaries on each related change. There is no automatic ownership graph or cascading deletion.
 
+SQLite operations await per-connection admission before using a blocking worker.
+Admission runs independently of the caller so temporarily suspended watch futures
+cannot strand the queue. Already-dispatched calls continue after caller cancellation;
+committed writes still notify watchers. A worker panic retains the existing poisoned
+connection error. Connections opened separately retain independent admission queues.
+
 SQLite watches compare this kind's resource identities and revisions after detecting
 a cross-connection database write. History, retry schedules and other kinds do not
 invalidate an unchanged resource collection. Local notifications remain immediate;
