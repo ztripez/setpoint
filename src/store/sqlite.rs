@@ -43,7 +43,9 @@ PRAGMA user_version = 1;
 /// so requests queued behind one connection cannot exhaust the blocking pool.
 /// A dedicated Setpoint database is required; unknown schema versions are rejected.
 /// Cross-connection watches share one `data_version` poll every 250 ms per open
-/// store (including clones). The poll stops when its last subscription is dropped.
+/// store (including clones). After a database change, it checks this kind's revisions
+/// once; schedule, history and other-kind writes do not wake unchanged subscribers.
+/// The poll stops when its last subscription is dropped.
 /// Each watch emits `Resync` only when this kind's identities or revisions change.
 /// Shared poll failures retain their source in [`StoreError::Watch`]. A derived
 /// covering index supplies watch revisions without decoding application payloads.
@@ -60,6 +62,8 @@ pub struct SqliteStore<S: ResourceSpec> {
     spec: PhantomData<S>,
     #[cfg(test)]
     version_reads: Arc<std::sync::atomic::AtomicUsize>,
+    #[cfg(test)]
+    revision_reads: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl<S: ResourceSpec> SqliteStore<S> {
@@ -106,6 +110,8 @@ impl<S: ResourceSpec> SqliteStore<S> {
             spec: PhantomData,
             #[cfg(test)]
             version_reads: Arc::default(),
+            #[cfg(test)]
+            revision_reads: Arc::default(),
         })
     }
 
@@ -141,6 +147,9 @@ impl<S: ResourceSpec> SqliteStore<S> {
     }
 
     async fn resource_revisions(&self) -> Result<BTreeMap<ResourceId, u64>, StoreError> {
+        #[cfg(test)]
+        self.revision_reads
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.call(|connection| {
             let mut statement = connection.prepare_cached(
                 "SELECT uid, body -> '$.metadata.revision'

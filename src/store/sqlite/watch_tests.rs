@@ -132,3 +132,147 @@ async fn poll_failure_reaches_every_subscriber_with_its_source() -> anyhow::Resu
     assert!(matches!(store.watch().await, Err(StoreError::Poisoned)));
     Ok(())
 }
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Other(u32);
+impl ResourceSpec for Other {
+    const KIND: &'static str = "OtherPollItem";
+    type Status = ();
+}
+
+#[tokio::test]
+async fn unrelated_writes_do_not_multiply_revision_queries_with_subscribers() -> anyhow::Result<()>
+{
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("state.sqlite");
+    let store = SqliteStore::<Item>::open(&path).await?;
+    let external = SqliteStore::<Item>::open(&path).await?;
+    let other = SqliteStore::<Other>::open(&path).await?;
+    let item = external.create(Item(1), None).await?;
+    let mut tasks = tokio::task::JoinSet::new();
+    for _ in 0..64 {
+        let mut stream = store.watch().await?;
+        assert_eq!(stream.next().await.context("initial")??, WatchEvent::Resync);
+        tasks.spawn(async move { stream.next().await });
+    }
+    store.revision_reads.store(0, Ordering::Relaxed);
+    for i in 0..12 {
+        match i % 3 {
+            0 => {
+                external
+                    .save_schedule(
+                        "retry",
+                        Schedule {
+                            uid: item.metadata.uid,
+                            revision: item.metadata.revision,
+                            due_at: chrono::Utc::now(),
+                            failures: 0,
+                        },
+                    )
+                    .await?;
+            }
+            1 => {
+                external
+                    .emit(Event::new(
+                        item.reference(),
+                        "test",
+                        "History",
+                        "unchanged resource",
+                    ))
+                    .await?;
+            }
+            _ => {
+                other.create(Other(i), None).await?;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(
+        tasks.try_join_next().is_none(),
+        "unrelated writes must not wake consumers"
+    );
+    let reads = store.revision_reads.load(Ordering::Relaxed);
+    eprintln!("64 subscribers with unrelated writes: {reads} revision reads in 600 ms");
+    assert!(
+        (1..=5).contains(&reads),
+        "revision checks must be shared, observed {reads}"
+    );
+    external
+        .mutate(
+            item.metadata.uid,
+            item.metadata.revision,
+            Mutation::Spec(Item(2)),
+        )
+        .await?;
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while let Some(result) = tasks.join_next().await {
+            assert_eq!(result?.context("changed resource")??, WatchEvent::Resync);
+        }
+        anyhow::Ok(())
+    })
+    .await??;
+    Ok(())
+}
+
+#[tokio::test]
+async fn external_deletion_of_a_locally_created_resource_still_notifies() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("state.sqlite");
+    let local = SqliteStore::<Item>::open(&path).await?;
+    let external = SqliteStore::<Item>::open(&path).await?;
+    let mut stream = local.watch().await?;
+    assert_eq!(stream.next().await.context("initial")??, WatchEvent::Resync);
+    let item = local.create(Item(1), None).await?;
+    assert_eq!(
+        stream.next().await.context("local create")??,
+        WatchEvent::Added(item.reference())
+    );
+    external
+        .mutate(item.metadata.uid, item.metadata.revision, Mutation::Delete)
+        .await?;
+    // The shared poll's original snapshot and the post-delete snapshot are both
+    // empty, but this subscriber has already observed the local creation.
+    assert_eq!(
+        tokio::time::timeout(Duration::from_millis(750), stream.next())
+            .await?
+            .context("external deletion")??,
+        WatchEvent::Resync
+    );
+    assert!(local.get(item.metadata.uid).await?.is_none());
+    Ok(())
+}
+
+#[tokio::test]
+async fn local_notification_lag_cannot_hide_external_batch_deletion() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("state.sqlite");
+    let local = SqliteStore::<Item>::open(&path).await?;
+    let external = SqliteStore::<Item>::open(&path).await?;
+    let mut stream = local.watch().await?;
+    stream.next().await.context("initial")??;
+    // The consumer observes each addition, while the poller's local notification
+    // buffer overflows. No external commit occurs until the batch deletion.
+    for value in 0..300 {
+        let item = local.create(Item(value), None).await?;
+        assert_eq!(
+            stream.next().await.context("local create")??,
+            WatchEvent::Added(item.reference())
+        );
+    }
+    // One external transaction removes all fixture resources (none has a finalizer).
+    // Both shared snapshots are empty even if the driver polls during creation.
+    external
+        .call(|connection| {
+            connection.execute("DELETE FROM resources WHERE kind = ?1", [Item::KIND])?;
+            Ok(())
+        })
+        .await?;
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(2), stream.next())
+            .await?
+            .context("batch deletion")??,
+        WatchEvent::Resync
+    );
+    assert!(local.list().await?.is_empty());
+    Ok(())
+}

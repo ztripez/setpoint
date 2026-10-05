@@ -93,9 +93,13 @@ committed writes still notify watchers. A worker panic retains the existing pois
 connection error. Connections opened separately retain independent admission queues.
 
 SQLite subscriptions on the same open store (including clones) share one 250 ms
-version poll. The poll lives only while subscriptions exist, continues when a
-subscriber is temporarily unpolled, and reports a shared failure with its original
-source to every subscriber. Separate opens retain independent connections and polls.
+version poll and a shared revision check after database changes. Schedule, history
+and other-kind writes leave unchanged subscriptions asleep. The poll lives only
+while subscriptions exist, continues when a subscriber is temporarily unpolled,
+and reports a shared failure with its original
+source to every subscriber. Local notifications (including lag) prevent a later
+external deletion from being hidden by an unchanged shared snapshot. Separate opens
+retain independent connections and polls.
 
 SQLite watches compare this kind's resource identities and revisions after detecting
 a cross-connection database write. History, retry schedules and other kinds do not
