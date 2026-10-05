@@ -92,6 +92,11 @@ cannot strand the queue. Already-dispatched calls continue after caller cancella
 committed writes still notify watchers. A worker panic retains the existing poisoned
 connection error. Connections opened separately retain independent admission queues.
 
+SQLite subscriptions on the same open store (including clones) share one 250 ms
+version poll. The poll lives only while subscriptions exist, continues when a
+subscriber is temporarily unpolled, and reports a shared failure with its original
+source to every subscriber. Separate opens retain independent connections and polls.
+
 SQLite watches compare this kind's resource identities and revisions after detecting
 a cross-connection database write. History, retry schedules and other kinds do not
 invalidate an unchanged resource collection. Local notifications remain immediate;

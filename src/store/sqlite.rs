@@ -42,8 +42,10 @@ PRAGMA user_version = 1;
 /// Clones await connection admission asynchronously before dispatching a worker,
 /// so requests queued behind one connection cannot exhaust the blocking pool.
 /// A dedicated Setpoint database is required; unknown schema versions are rejected.
-/// Cross-connection watches poll `data_version` every 250 ms and emit `Resync`
-/// only when this kind's resource identities or revisions have changed. A derived
+/// Cross-connection watches share one `data_version` poll every 250 ms per open
+/// store (including clones). The poll stops when its last subscription is dropped.
+/// Each watch emits `Resync` only when this kind's identities or revisions change.
+/// Shared poll failures retain their source in [`StoreError::Watch`]. A derived
 /// covering index supplies watch revisions without decoding application payloads.
 /// Opening an existing schema-v1 database creates this index without rewriting resources.
 /// Cancelling a write future does not cancel a started database operation. A commit
@@ -54,7 +56,10 @@ pub struct SqliteStore<S: ResourceSpec> {
     // Admission waits on async tasks; the connection mutex retains worker-panic poisoning.
     worker_admission: Arc<tokio::sync::Mutex<()>>,
     notifications: broadcast::Sender<WatchEvent>,
+    version_poll: Arc<tokio::sync::Mutex<std::sync::Weak<watch_poll::VersionPoll>>>,
     spec: PhantomData<S>,
+    #[cfg(test)]
+    version_reads: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl<S: ResourceSpec> SqliteStore<S> {
@@ -97,7 +102,10 @@ impl<S: ResourceSpec> SqliteStore<S> {
             connection: Arc::new(Mutex::new(connection)),
             worker_admission: Arc::new(tokio::sync::Mutex::new(())),
             notifications,
+            version_poll: Arc::default(),
             spec: PhantomData,
+            #[cfg(test)]
+            version_reads: Arc::default(),
         })
     }
 
@@ -123,6 +131,9 @@ impl<S: ResourceSpec> SqliteStore<S> {
     }
 
     async fn data_version(&self) -> Result<i64, StoreError> {
+        #[cfg(test)]
+        self.version_reads
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.call(|connection| {
             Ok(connection.query_row("PRAGMA data_version", [], |row| row.get(0))?)
         })
@@ -295,13 +306,18 @@ impl<S: ResourceSpec> Store<S> for SqliteStore<S> {
 
     async fn watch(&self) -> Result<Watch, StoreError> {
         let mut receiver = self.notifications.subscribe();
-        let mut version = self.data_version().await?;
+        let poll = self.version_poll().await?;
+        let mut versions = poll.versions.clone();
+        versions
+            .borrow_and_update()
+            .clone()
+            .map_err(StoreError::Watch)?;
         let mut revisions = self.resource_revisions().await?;
         let store = self.clone();
         Ok(async_stream::stream! {
             yield Ok(WatchEvent::Resync);
-            let mut interval = tokio::time::interval(Duration::from_millis(250));
-            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            // Keep polling alive even while this consumer is temporarily unpolled.
+            let _poll = poll;
             loop {
                 tokio::select! {
                     event = receiver.recv() => match event {
@@ -321,20 +337,24 @@ impl<S: ResourceSpec> Store<S> for SqliteStore<S> {
                         },
                         Err(broadcast::error::RecvError::Closed) => break,
                     },
-                    _ = interval.tick() => match store.data_version().await {
-                        Ok(current) if current != version => {
-                            version = current;
-                            match store.resource_revisions().await {
-                                Ok(current) if current != revisions => {
-                                    revisions = current;
-                                    yield Ok(WatchEvent::Resync);
-                                },
-                                Ok(_) => {},
-                                Err(error) => { yield Err(error); break; }
-                            }
-                        },
-                        Ok(_) => {},
-                        Err(error) => { yield Err(error); break; }
+                    changed = versions.changed() => {
+                        if changed.is_err() {
+                            yield Err(StoreError::Invalid("database version poll stopped unexpectedly".into()));
+                            break;
+                        }
+                        let current = versions.borrow_and_update().clone();
+                        if let Err(error) = current {
+                            yield Err(StoreError::Watch(error));
+                            break;
+                        }
+                        match store.resource_revisions().await {
+                            Ok(current) if current != revisions => {
+                                revisions = current;
+                                yield Ok(WatchEvent::Resync);
+                            },
+                            Ok(_) => {},
+                            Err(error) => { yield Err(error); break; }
+                        }
                     }
                 }
             }
@@ -406,3 +426,8 @@ fn insert_event(connection: &Connection, event: &Event) -> Result<(), StoreError
     )?;
     Ok(())
 }
+
+#[cfg(test)]
+mod watch_tests;
+
+mod watch_poll;

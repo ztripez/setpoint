@@ -52,6 +52,10 @@ pub enum StoreError {
     #[cfg(feature = "sqlite")]
     #[error("database worker failed: {0}")]
     Worker(#[from] tokio::task::JoinError),
+    /// A shared `SQLite` version poll failed; the source retains the database error.
+    #[cfg(feature = "sqlite")]
+    #[error("shared database watch failed: {0}")]
+    Watch(#[source] std::sync::Arc<StoreError>),
     /// A previous database worker panicked while holding the connection.
     #[cfg(feature = "sqlite")]
     #[error("database connection mutex was poisoned")]
