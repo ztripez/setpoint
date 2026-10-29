@@ -374,3 +374,18 @@ Publication is refused when the resource revision changes during commit
 authorization. This freshness check does not claim cross-resource atomicity or
 filesystem fencing. Replacement extraction remains the next separate slice;
 delivery is still parked.
+
+## Sixth extraction implemented: retained replacement transaction
+
+The optional `setpoint-publication::replacement` module now owns reviewed-byte
+verification at transaction preparation, retained backup, swap preparation,
+nonblocking cooperative locking, commit, committed-file recovery proof and swap
+cleanup. A prepared transaction owns its lock and is required to commit.
+
+ARR projects its unchanged journal and private names into this API. It retains
+predecessor selection/review, cancellation/finalizers and ownership handoff.
+Recovery now also refuses a missing or changed predecessor backup before
+acknowledging a lost commit. Plain-text tests exercise the transaction without
+media types. This slice extracts the transaction, not the remaining ARR
+replacement reconciliation and historical ownership states. Delivery remains
+parked as previously requested.

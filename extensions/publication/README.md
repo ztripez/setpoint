@@ -54,3 +54,29 @@ lost-checkpoint recovery after reopen, source loss and deletion.
 ```sh
 cargo test -p setpoint-publication
 ```
+
+## Retained replacement transactions
+
+`replacement::Paths` projects application-owned staging, destination, backup,
+swap and cooperative lock names. `prepare` verifies the reviewed predecessor,
+retains and syncs its backup, and reserves the swap. It returns a `Prepared`
+transaction that holds the lock. The caller revalidates current authorization,
+dependencies, source and parents before calling `Prepared::commit`; dropping it
+instead retains the predecessor and backup without committing. Commit consumes
+the transaction, checks staging and exact destination/swap ownership, atomically
+renames the swap, and syncs the parent.
+
+After a lost acknowledgement, `recover` requires both the exact staging inode
+at the destination with its verified bytes and the verified predecessor backup.
+It never creates missing recovery evidence. `cleanup_swap` only removes the
+staging inode's private swap link; it never removes the predecessor backup.
+
+This is a reusable filesystem transaction, not a second replacement resource
+schema or a replacement policy engine. ARR retains review selection, resource
+journals, cancellation/finalizer orchestration and predecessor ownership handoff.
+Its original private filenames and shared lock identity are preserved. Other
+application transitions can use `replacement::commit_lock` with that same name.
+The cooperative lock does not protect against unrelated filesystem writers.
+
+`tests/replacement.rs` exercises plain-text upgrades, dropped transactions, lock
+contention, replay, missing recovery evidence, changed inputs and foreign names.

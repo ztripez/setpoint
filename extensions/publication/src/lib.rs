@@ -1,5 +1,7 @@
 //! Non-replacing publication lifecycle over host-owned journals and explicit authority.
-//! The host retains policy and schema ownership; this controller has no replacement operation.
+//! The host retains policy and schema ownership; the default controller never replaces files.
+//! Explicit retained replacement transactions are available separately.
+pub mod replacement;
 use setpoint::{
     Action, Mutation, Reconciler, Resource, ResourceId, ResourceSpec, Store, StoreError,
     async_trait,

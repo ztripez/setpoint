@@ -8,6 +8,7 @@ publish = false
 [dependencies]
 setpoint = { path = "../.." }
 setpoint-filesystem = { path = "../filesystem" }
+tokio = { version = "1", features = ["fs", "rt"] }
 
 [dev-dependencies]
 thiserror = "2"
