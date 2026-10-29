@@ -214,12 +214,13 @@ builds validated WASM component bundles, and runs byte-fixture tests. It supplie
 `cargo install --locked --path tools/cargo-setpoint`, or use
 `cargo run --locked -p cargo-setpoint -- <command>` during development.
 
-## Optional reusable controllers
+## Optional reusable packages
 
 - [Content](extensions/content/README.md): artifact availability and acquisition lifecycle.
 - [Tracked inputs](extensions/inputs/README.md): revision and membership observations over host-owned stores.
 - [Selection](extensions/selection/README.md): independent eligibility and ranking opinions.
 - [Snapshots](extensions/snapshot/README.md): refreshable external data with retained success and retry evidence.
+- [Filesystem](extensions/filesystem/README.md): byte evidence, owned staging and non-replacing publication mechanics.
 
 ARR consumes these implementations through its existing registry and adapters.
 The controller packages do not add media or protocol policy to the kernel.

@@ -332,3 +332,25 @@ field; this extraction does not silently add stronger durability semantics.
 This is a helper over typed resources, not a new timer engine or canonical
 metadata resource. No provider-specific code entered the kernel. Filesystem
 evidence/publication remains the next separate candidate; delivery stays parked.
+
+## Fourth extraction implemented: filesystem mechanisms
+
+The optional `setpoint-filesystem` package owns canonical file evidence,
+resource-scoped `OwnedFiles`, bounded copy/recovery, identity/hash helpers and
+non-replacing publication. ARR's library writer now delegates its copy and
+new-destination commit mechanics, and managed imports, HTTP and artwork share
+the extracted staging utility. The existing copy tests moved with their engine.
+
+The generic writer accepts `FileSource` byte evidence without a media trait.
+ARR's reader remains the media authorization boundary: it still requires current
+inspection before producing that source. No inspection guard was removed to make
+the plain-text publication test work. Existing JSON fields and resource journals
+are unchanged; errors retain ARR's distinction between observation failures,
+invalid transfer checkpoints and IO failures.
+
+Replacement and NFS-sensitive commit state machines, directory recovery,
+descriptor-based exact-file cleanup, attribute coordination and reservations
+remain ARR-owned. This slice is deliberately a utility extraction, not a generic
+publication controller or a merger of generated metadata and library writers.
+A future controller extraction still needs explicit authority/receipt boundaries.
+Delivery remains parked.
