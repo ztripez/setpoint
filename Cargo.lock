@@ -1870,6 +1870,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "setpoint-snapshot"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "serde",
+ "setpoint",
+ "setpoint-content",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "setpoint-wasm"
 version = "0.1.0"
 dependencies = [

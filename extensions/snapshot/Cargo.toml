@@ -1,0 +1,21 @@
+[package]
+name = "setpoint-snapshot"
+version = "0.1.0"
+edition = "2024"
+description = "Refresh reconciliation for application-owned external snapshots"
+publish = false
+
+[dependencies]
+setpoint = { path = "../.." }
+setpoint-content = { path = "../content" }
+chrono = "0.4"
+
+[dev-dependencies]
+setpoint = { path = "../..", features = ["sqlite"] }
+tempfile = "3"
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

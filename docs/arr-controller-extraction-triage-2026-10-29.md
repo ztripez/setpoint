@@ -313,3 +313,22 @@ cross-resource transactions or side-effect authorization.
 Snapshot refresh is the next extraction candidate. Filesystem publication and
 delivery remain separate work. These changes are local source changes, not a
 production deployment.
+
+## Third extraction implemented
+
+The optional `setpoint-snapshot` package owns the repeated refresh lifecycle.
+TVDB and TVmaze search/catalog controllers use its helper, while their payloads,
+status schemas, provider clients, error classification and 60-second retry policy
+remain ARR-owned. The existing metadata scheduling facade delegates deadline
+arithmetic to the package and retains ARR's 900–604800-second admission bounds.
+
+The helper preserves last-good observations on classified failures, honors
+persisted cooldowns, allows new generations to request immediate recovery, and
+uses the existing optimistic status/history writer. A non-media document test
+uses SQLite reopen; ARR retains provider and runtime-restart regression tests.
+Search resources retain their existing absence of a persisted retry-deadline
+field; this extraction does not silently add stronger durability semantics.
+
+This is a helper over typed resources, not a new timer engine or canonical
+metadata resource. No provider-specific code entered the kernel. Filesystem
+evidence/publication remains the next separate candidate; delivery stays parked.
