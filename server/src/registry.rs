@@ -241,3 +241,28 @@ impl Registry {
             })
     }
 }
+
+#[async_trait]
+impl setpoint_inputs::ResourceReader for Registry {
+    type Context = ();
+    fn context(&self) -> &Self::Context {
+        &()
+    }
+    type Error = Error;
+    fn invalid(message: String) -> Error {
+        Error::Invalid(message)
+    }
+    fn contains(&self, kind: &str) -> bool {
+        self.contains(kind)
+    }
+    async fn get_raw(&self, reference: &setpoint::ResourceRef) -> Result<Option<Value>, Error> {
+        match self.resource(&reference.kind)?.get(reference.uid).await {
+            Ok(value) => Ok(Some(value)),
+            Err(Error::Store(setpoint::StoreError::NotFound(_))) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+    async fn list_raw(&self, kind: &str) -> Result<Value, Error> {
+        self.resource(kind)?.list().await
+    }
+}

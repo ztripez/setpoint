@@ -1794,6 +1794,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "setpoint-inputs"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "setpoint",
+]
+
+[[package]]
 name = "setpoint-media"
 version = "0.1.0"
 dependencies = [
@@ -1822,6 +1832,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "setpoint-selection"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "schemars",
+ "serde",
+ "serde_json",
+ "setpoint",
+ "setpoint-content",
+ "setpoint-inputs",
+ "setpoint-server",
+ "tokio",
+]
+
+[[package]]
 name = "setpoint-server"
 version = "0.1.0"
 dependencies = [
@@ -1835,6 +1861,7 @@ dependencies = [
  "serde_ignored",
  "serde_json",
  "setpoint",
+ "setpoint-inputs",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",

@@ -214,6 +214,16 @@ builds validated WASM component bundles, and runs byte-fixture tests. It supplie
 `cargo install --locked --path tools/cargo-setpoint`, or use
 `cargo run --locked -p cargo-setpoint -- <command>` during development.
 
+## Optional reusable controllers
+
+- [Content](extensions/content/README.md): artifact availability and acquisition lifecycle.
+- [Tracked inputs](extensions/inputs/README.md): revision and membership observations over host-owned stores.
+- [Selection](extensions/selection/README.md): independent eligibility and ranking opinions.
+
+ARR consumes these implementations through its existing registry and adapters.
+The controller packages do not add media or protocol policy to the kernel.
+Selection is also exercised with document resources through the Setpoint server registry.
+
 ## REST/SSE daemon
 
 [`setpoint-daemon`](daemon/README.md) hosts durable, digest-pinned module invocations

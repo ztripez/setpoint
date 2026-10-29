@@ -290,3 +290,26 @@ new controller package. Keep a single authoritative store, inject capabilities,
 and exercise the extracted package directly from ARR. Run focused contract and
 recovery tests per step; use the release regression once the composed change is
 ready. This triage does not authorize a production state migration or deployment.
+
+## Second extraction implemented
+
+The optional `setpoint-inputs` package now owns dependency observations and the
+canonical `InputVersion` contract. ARR and Setpoint server implement a small read
+interface over their existing registered stores; neither opens another store or
+copies the tracking engine. ARR exposes only its state-directory path as read-only
+host context. Generic tracking does not expose the write-capable registry.
+
+The optional `setpoint-selection` package now owns candidate/ranking contracts,
+ranking reconciliation, hard eligibility filtering and explicit tie composition.
+ARR still supplies weighted, lexicographic and television policies. ARR's evidence,
+selection context and choice-authorization callbacks remain application-owned.
+Existing kind strings and ranking history sources are preserved.
+
+The package is exercised with document candidates through Setpoint server's
+separate registry. This establishes reuse outside ARR without introducing a
+universal registry or workflow engine. Coherence checks remain read checks, not
+cross-resource transactions or side-effect authorization.
+
+Snapshot refresh is the next extraction candidate. Filesystem publication and
+delivery remain separate work. These changes are local source changes, not a
+production deployment.

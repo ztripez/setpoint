@@ -1,0 +1,23 @@
+[package]
+name = "setpoint-selection"
+version = "0.1.0"
+edition = "2024"
+description = "Independent candidate ranking controllers for Setpoint"
+publish = false
+
+[dependencies]
+setpoint = { path = "../..", features = ["schema"] }
+setpoint-inputs = { path = "../inputs" }
+setpoint-content = { path = "../content" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+schemars = "1"
+chrono = { version = "0.4", features = ["serde"] }
+
+[dev-dependencies]
+setpoint-server = { path = "../../server" }
+anyhow = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true
