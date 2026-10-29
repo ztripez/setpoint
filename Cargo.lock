@@ -1757,6 +1757,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "setpoint-content"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "schemars",
+ "serde",
+ "serde_json",
+ "setpoint",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "setpoint-daemon"
 version = "0.1.0"
 dependencies = [
