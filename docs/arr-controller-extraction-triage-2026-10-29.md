@@ -354,3 +354,23 @@ remain ARR-owned. This slice is deliberately a utility extraction, not a generic
 publication controller or a merger of generated metadata and library writers.
 A future controller extraction still needs explicit authority/receipt boundaries.
 Delivery remains parked.
+
+## Fifth extraction implemented: new-destination publication controller
+
+`setpoint-publication` now owns the active non-replacing lifecycle: finalizer
+registration, recovery before cancellation, frozen-intent checks, staging
+progression, byte verification, reauthorization, non-overwriting commit, ready
+observation and cleanup/finalizer release. Hosts implement explicit required
+callbacks over their existing journal; no second persisted phase model is added.
+
+ARR dispatches active new-destination work through this controller. Its existing
+media inputs, directory receipts, transfer strategy, domain guards, cancellation
+schema, checkpoint/history writer and independent output inspection remain the
+adapter boundary. Replacement journals and historical ownership states remain
+on ARR's separate path. Frozen work, not edited desired intent, selects that path.
+
+A plain-text SQLite installer exercises the public controller without ARR.
+Publication is refused when the resource revision changes during commit
+authorization. This freshness check does not claim cross-resource atomicity or
+filesystem fencing. Replacement extraction remains the next separate slice;
+delivery is still parked.

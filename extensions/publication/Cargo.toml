@@ -1,0 +1,22 @@
+[package]
+name = "setpoint-publication"
+version = "0.1.0"
+edition = "2024"
+description = "Authorized non-replacing publication lifecycle for Setpoint"
+publish = false
+
+[dependencies]
+setpoint = { path = "../.." }
+setpoint-filesystem = { path = "../filesystem" }
+
+[dev-dependencies]
+thiserror = "2"
+setpoint = { path = "../..", features = ["sqlite"] }
+setpoint-content = { path = "../content" }
+serde = { version = "1", features = ["derive"] }
+anyhow = "1"
+tempfile = "3"
+tokio = { version = "1", features = ["fs", "macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

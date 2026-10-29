@@ -1906,6 +1906,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "setpoint-publication"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "setpoint",
+ "setpoint-content",
+ "setpoint-filesystem",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
 name = "setpoint-selection"
 version = "0.1.0"
 dependencies = [

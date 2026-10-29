@@ -6,7 +6,7 @@ description = "An embeddable control plane for desired state and continuous reco
 publish = false
 
 [workspace]
-members = ["extensions/filesystem", "extensions/snapshot", "extensions/selection", "extensions/inputs", "extensions/content", "consumers/media", "extensions/wasm", "consumers/wasm-labels", "consumers/wasm-labels/guest", "tools/cargo-setpoint", "extensions/module", "server", "daemon"]
+members = ["extensions/publication", "extensions/filesystem", "extensions/snapshot", "extensions/selection", "extensions/inputs", "extensions/content", "consumers/media", "extensions/wasm", "consumers/wasm-labels", "consumers/wasm-labels/guest", "tools/cargo-setpoint", "extensions/module", "server", "daemon"]
 default-members = ["."]
 resolver = "3"
 
