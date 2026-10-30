@@ -1,5 +1,6 @@
 //! Durable, pure calls to an explicitly configured module catalog.
-use crate::Error;
+use crate::settings::stamp;
+use crate::{Error, ModuleSettings, SettingsSnapshot};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use setpoint::{
@@ -24,6 +25,9 @@ pub struct Invocation {
     pub sha256: String,
     /// Raw bytes for the module's consumer-defined contract, at most 64 KiB.
     pub input: Vec<u8>,
+    /// Saved module instance; required only by packages declaring settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<setpoint::ResourceRef>,
 }
 impl ResourceSpec for Invocation {
     const KIND: &'static str = "setpoint/Invocation.v1alpha1";
@@ -42,6 +46,9 @@ pub enum InvocationStatus {
         output: Vec<u8>,
         /// Component used for this observation.
         sha256: String,
+        /// Exact settings snapshot used; absent for existing pure byte invocations.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        settings: Option<SettingsSnapshot>,
     },
     /// Visible failure, retried through the normal durable scheduler.
     Blocked {
@@ -57,13 +64,14 @@ pub struct ModuleInfo {
     /// Validated bundle descriptor.
     pub manifest: Manifest,
 }
-struct Loaded {
-    info: ModuleInfo,
-    path: PathBuf,
+pub(crate) struct Loaded {
+    pub info: ModuleInfo,
+    pub path: PathBuf,
+    pub description: Option<setpoint_module_protocol::Description>,
 }
 /// Immutable startup catalog; only explicitly configured bundles may execute.
 #[derive(Clone, Default)]
-pub struct Modules(Arc<BTreeMap<String, Loaded>>);
+pub struct Modules(pub(crate) Arc<BTreeMap<String, Loaded>>);
 impl Modules {
     /// Verify and load operator-selected module aliases from local bundles.
     /// # Errors
@@ -78,13 +86,15 @@ impl Modules {
                 return Err(Error::Config("duplicate or empty module alias".into()));
             }
             let directory = tokio::fs::canonicalize(directory).await?;
-            let manifest = setpoint_module::verify(&directory, host).await?;
+            let (manifest, description) =
+                setpoint_module::verify_with_settings(&directory, host).await?;
             let path = directory.join(COMPONENT_FILE);
             modules.insert(
                 alias.clone(),
                 Loaded {
                     info: ModuleInfo { alias, manifest },
                     path,
+                    description,
                 },
             );
         }
@@ -95,15 +105,7 @@ impl Modules {
         self.0.values().map(|entry| entry.info.clone()).collect()
     }
     pub(crate) fn admit(&self, spec: &Invocation) -> Result<(), AdmissionError> {
-        let entry = self
-            .0
-            .get(&spec.module)
-            .ok_or_else(|| AdmissionError::Invalid("unknown module alias".into()))?;
-        if entry.info.manifest.component.sha256 != spec.sha256 {
-            return Err(AdmissionError::Invalid(
-                "module digest does not match the configured bundle".into(),
-            ));
-        }
+        self.pinned_module(&spec.module, &spec.sha256)?;
         if spec.input.len() > PAYLOAD_LIMIT {
             return Err(AdmissionError::Invalid(
                 "module input exceeds 64 KiB".into(),
@@ -111,7 +113,7 @@ impl Modules {
         }
         Ok(())
     }
-    fn path(&self, spec: &Invocation) -> Result<&Path, AdmissionError> {
+    pub(crate) fn path(&self, spec: &Invocation) -> Result<&Path, AdmissionError> {
         self.admit(spec)?;
         self.0
             .get(&spec.module)
@@ -122,6 +124,7 @@ impl Modules {
 pub(crate) struct InvocationController {
     pub host: Host,
     pub modules: Modules,
+    pub settings: Arc<dyn Store<ModuleSettings>>,
 }
 #[async_trait]
 impl Reconciler<Invocation> for InvocationController {
@@ -131,18 +134,59 @@ impl Reconciler<Invocation> for InvocationController {
         mut resource: Resource<Invocation>,
         store: Arc<dyn Store<Invocation>>,
     ) -> Result<Action, Error> {
-        if resource.metadata.deletion_timestamp.is_some()
-            || (resource.status.observed_generation == resource.metadata.generation
-                && matches!(resource.status.data, InvocationStatus::Ready { .. }))
+        if resource.metadata.deletion_timestamp.is_some() {
+            return Ok(Action::AwaitChange);
+        }
+        // Existing byte-transform observations are historical results until the
+        // desired spec changes. Configured invocations additionally depend on a
+        // live settings instance and must check its identity/revision below.
+        if resource.spec.settings.is_none()
+            && resource.status.observed_generation == resource.metadata.generation
+            && matches!(
+                resource.status.data,
+                InvocationStatus::Ready { settings: None, .. }
+            )
         {
             return Ok(Action::AwaitChange);
         }
-        let result = match self.modules.path(&resource.spec) {
-            Ok(path) => self
-                .host
-                .run(path, &resource.spec.sha256, resource.spec.input.clone())
-                .await
-                .map_err(Error::from),
+        // Check configured identity and dependency revision before accepting any
+        // previously Ready result, including the initial rescan after a restart.
+        let snapshot = self
+            .modules
+            .snapshot(&resource.spec, self.settings.as_ref())
+            .await;
+        let settings_stamp = snapshot
+            .as_ref()
+            .ok()
+            .and_then(|value| value.as_ref().map(stamp));
+        if snapshot.is_ok()
+            && resource.status.observed_generation == resource.metadata.generation
+            && matches!(&resource.status.data, InvocationStatus::Ready { sha256, settings, .. }
+                if sha256 == &resource.spec.sha256 && settings == &settings_stamp)
+        {
+            return Ok(Action::AwaitChange);
+        }
+        let result = match snapshot {
+            Ok(settings) => {
+                let result = self
+                    .modules
+                    .execute(&resource.spec, settings.as_ref(), &self.host)
+                    .await;
+                // A dependency can change while the bounded guest is running. Do
+                // not commit a fresh-looking result for a superseded snapshot.
+                match self
+                    .modules
+                    .snapshot(&resource.spec, self.settings.as_ref())
+                    .await
+                {
+                    Ok(current) if current.as_ref().map(stamp) == settings_stamp => result,
+                    Ok(_) => return Ok(Action::RequeueNow),
+                    // A missing/invalid dependency or failed store read is a
+                    // current failure. Record it and use durable backoff rather
+                    // than hiding the error in an immediate requeue loop.
+                    Err(error) => Err(error.into()),
+                }
+            }
             Err(error) => Err(error.into()),
         };
         let (data, reason, message, level) = match &result {
@@ -150,6 +194,7 @@ impl Reconciler<Invocation> for InvocationController {
                 InvocationStatus::Ready {
                     output: output.clone(),
                     sha256: resource.spec.sha256.clone(),
+                    settings: settings_stamp,
                 },
                 "Succeeded",
                 "Module invocation completed".into(),

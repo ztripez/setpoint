@@ -227,3 +227,126 @@ async fn document_ranking_excludes_denied_content_and_tracks_policy_edits() -> a
     assert_eq!(f.candidates.list().await?.len(), 2);
     Ok(())
 }
+
+#[tokio::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one reconciliation scenario checks source revisions across default edits, override and reset"
+)]
+async fn installation_default_and_request_override_share_resolution_and_track_policy_edits()
+-> anyhow::Result<()> {
+    use setpoint_selection::{ProfileOrigin, resolve_profile};
+    let f = Fixture::new()?;
+    let candidate = f.candidate(true, 7).await?;
+    let default = f
+        .documents
+        .create(Document { permitted: true }, None)
+        .await?;
+    let explicit = f
+        .documents
+        .create(Document { permitted: true }, None)
+        .await?;
+    assert_eq!(resolve_profile(None, None), None);
+    assert_eq!(
+        resolve_profile(None, Some(&default.reference())),
+        Some((&default.reference(), ProfileOrigin::Installation))
+    );
+    assert_eq!(
+        resolve_profile(Some(&explicit.reference()), Some(&default.reference())),
+        Some((&explicit.reference(), ProfileOrigin::Request))
+    );
+    let controller = RankingController {
+        registry: f.registry.clone(),
+        rankers: vec![Arc::new(Score {
+            fail: AtomicBool::new(false),
+        })],
+        domains: vec![Arc::new(Gate)],
+        default_profile: Some(default.reference()),
+        event_source: "documents/ranking",
+        blocked_reason: blocked,
+    };
+    let request = f
+        .rankings
+        .create(
+            Ranking {
+                owner: None,
+                intent: candidate.spec.source.clone(),
+                candidates: vec![candidate.reference()],
+                profile: None,
+                tie_breaker: None,
+                exclusions: vec![],
+            },
+            None,
+        )
+        .await?;
+    controller
+        .reconcile(request.clone(), f.rankings.clone())
+        .await?;
+    let inherited = f
+        .rankings
+        .get(request.metadata.uid)
+        .await?
+        .context("inherited")?;
+    assert!(
+        matches!(&inherited.status.data, RankingStatus::Ready { profile, .. } if profile == &default.reference())
+    );
+    let changed = f
+        .documents
+        .mutate(
+            default.metadata.uid,
+            default.metadata.revision,
+            Mutation::Spec(Document { permitted: false }),
+        )
+        .await?
+        .context("profile retained")?;
+    controller.reconcile(inherited, f.rankings.clone()).await?;
+    let refreshed = f
+        .rankings
+        .get(request.metadata.uid)
+        .await?
+        .context("refreshed")?;
+    assert!(
+        matches!(&refreshed.status.data, RankingStatus::Ready { inputs, .. } if inputs.iter().any(|input| input.resource == default.reference() && input.revision == Some(changed.metadata.revision)))
+    );
+    let mut override_spec = refreshed.spec;
+    override_spec.profile = Some(explicit.reference());
+    let overridden = f
+        .rankings
+        .mutate(
+            refreshed.metadata.uid,
+            refreshed.metadata.revision,
+            Mutation::Spec(override_spec),
+        )
+        .await?
+        .context("override")?;
+    controller.reconcile(overridden, f.rankings.clone()).await?;
+    let explicit_result = f
+        .rankings
+        .get(request.metadata.uid)
+        .await?
+        .context("explicit")?;
+    assert!(
+        matches!(&explicit_result.status.data, RankingStatus::Ready { profile, .. } if profile == &explicit.reference())
+    );
+    let mut restored_spec = explicit_result.spec;
+    restored_spec.profile = None;
+    let restored = f
+        .rankings
+        .mutate(
+            explicit_result.metadata.uid,
+            explicit_result.metadata.revision,
+            Mutation::Spec(restored_spec),
+        )
+        .await?
+        .context("restored")?;
+    controller.reconcile(restored, f.rankings.clone()).await?;
+    let restored_result = f
+        .rankings
+        .get(request.metadata.uid)
+        .await?
+        .context("restored result")?;
+    assert!(
+        matches!(&restored_result.status.data, RankingStatus::Ready { profile, .. } if profile == &default.reference())
+    );
+    Ok(())
+}

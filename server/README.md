@@ -129,3 +129,19 @@ Memory-store tests cover watch lag. Hosting tests exercise async normalization,
 shared typed store identity, development origins, extension protection, catalog-only
 hosting, peer failure, and bounded shutdown. ARR retains domain/CLI tests and live
 browser tests that exercise this shared server through its application composition.
+
+## Settings contributions
+
+Register the canonical store and admission first, then call
+`Registry::register_settings(definition, resolver)`. The server exposes installed
+contributions at `GET /api/v1/settings` and owner-resolved values at
+`GET /api/v1/settings/effective?definition=<id>&uid=<uuid>`. Registration validates
+the description and rejects duplicate ids or unknown kinds. Effective reads
+check the description's resource selectors and reject a changed subject revision
+with the normal 409 conflict response. The resolver supplies domain-specific
+semantics; the transport never merges defaults.
+
+Settings saves continue through `/resources`: schema discovery and description
+registration do not bypass semantic admission, revision checks, deletion rules,
+or controller ownership of status. See `extensions/settings/README.md` for the
+version-one description contract and its bounded local-reference policy.

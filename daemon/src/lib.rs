@@ -3,11 +3,15 @@
 //! HTTP mutations change desired specs or request deletion. Stores and controllers
 //! retain ownership of revisions, observations, finalizers, scheduling, and history.
 mod invocation;
+#[cfg(test)]
+mod invocation_tests;
+mod settings;
 use axum::{Json, routing::get};
 pub use invocation::{Invocation, InvocationStatus, ModuleInfo, Modules};
-use setpoint::{CancellationToken, Controller, Runtime, SqliteStore};
+use setpoint::{CancellationToken, Controller, Runtime, SqliteStore, Store};
 use setpoint_server::{Options, Registry};
 use setpoint_wasm::Host;
+pub use settings::{ModuleSettings, SettingsSnapshot};
 use std::{
     fs::{File, OpenOptions},
     path::{Path, PathBuf},
@@ -70,26 +74,48 @@ impl Daemon {
         let (path, ownership) = tokio::task::spawn_blocking(move || lock_database(&path)).await??;
         let host = Host::new().await?;
         let modules = Modules::load(entries, &host).await?;
-        let store = Arc::new(SqliteStore::<Invocation>::open(path).await?);
+        let store = Arc::new(SqliteStore::<Invocation>::open(&path).await?);
+        let settings = Arc::new(SqliteStore::<ModuleSettings>::open(&path).await?);
         let mut registry = Registry::default();
-        let admission = modules.clone();
         registry.register(
             store.clone(),
             "Pure invocation of a configured, digest-pinned WASM module",
-            move |spec| {
-                admission.admit(&spec)?;
-                Ok(spec)
+            settings::InvocationAdmission {
+                modules: modules.clone(),
+                settings: settings.clone(),
             },
         )?;
-        let mut runtime = Runtime::new();
-        runtime.register(Controller::new(
-            "module-invocations",
-            store,
-            invocation::InvocationController {
-                host,
+        registry.register(
+            settings.clone(),
+            "Saved settings for an installed WASM module instance",
+            settings::SettingsAdmission {
                 modules: modules.clone(),
+                host: host.clone(),
             },
-        ))?;
+        )?;
+        for definition in modules.definitions()? {
+            registry.register_settings(
+                definition.clone(),
+                settings::SettingsResolver {
+                    store: settings.clone(),
+                    definition,
+                    modules: modules.clone(),
+                },
+            )?;
+        }
+        let mut runtime = Runtime::new();
+        runtime.register(
+            Controller::new(
+                "module-invocations",
+                store,
+                invocation::InvocationController {
+                    host,
+                    modules: modules.clone(),
+                    settings: settings.clone(),
+                },
+            )
+            .watches_all(settings.watch().await?),
+        )?;
         Ok(Self {
             registry,
             modules,

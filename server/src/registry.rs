@@ -4,6 +4,7 @@ use schemars::JsonSchema;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use setpoint::{Mutation, ResourceId, ResourceSpec, Store, async_trait};
+use setpoint_settings::{EffectiveSettings, EffectiveSettingsResolver, SettingsDefinition};
 use std::{any::Any, collections::BTreeMap, sync::Arc};
 
 /// Registration, admission, storage, and host execution failures.
@@ -175,8 +176,94 @@ impl<S: ResourceSpec + JsonSchema, T: Store<S>> ResourceAccess for Entry<S, T> {
 #[derive(Clone, Default)]
 pub struct Registry {
     entries: BTreeMap<&'static str, Arc<dyn ResourceAccess>>,
+    settings: BTreeMap<String, SettingsEntry>,
 }
+#[derive(Clone)]
+struct SettingsEntry {
+    definition: SettingsDefinition,
+    resolver: Arc<dyn EffectiveSettingsResolver<Error = Error>>,
+}
+
 impl Registry {
+    /// Register a validated settings contribution and its owner-specific resolution.
+    ///
+    /// Registration never creates storage or changes admission. The resource kind
+    /// must already be registered, and each contribution id must be unique.
+    /// # Errors
+    /// Rejects invalid descriptions, unregistered kinds and duplicate ids.
+    pub fn register_settings(
+        &mut self,
+        definition: SettingsDefinition,
+        resolver: impl EffectiveSettingsResolver<Error = Error>,
+    ) -> Result<(), Error> {
+        definition
+            .validate()
+            .map_err(|error| Error::Invalid(error.to_string()))?;
+        if !self.contains(&definition.kind) {
+            return Err(Error::Invalid(format!(
+                "settings kind is not registered: {}",
+                definition.kind
+            )));
+        }
+        if self.settings.contains_key(&definition.id) {
+            return Err(Error::Invalid(format!(
+                "duplicate settings definition: {}",
+                definition.id
+            )));
+        }
+        self.settings.insert(
+            definition.id.clone(),
+            SettingsEntry {
+                definition,
+                resolver: Arc::new(resolver),
+            },
+        );
+        Ok(())
+    }
+
+    /// Installed settings contributions in stable identifier order.
+    pub fn settings(&self) -> Vec<SettingsDefinition> {
+        self.settings
+            .values()
+            .map(|entry| entry.definition.clone())
+            .collect()
+    }
+
+    /// Resolve an installed contribution using the owning controller's rules.
+    ///
+    /// The selected resource must match its owner's selectors. The resolver is
+    /// responsible for reporting the exact subject snapshot revision it used.
+    /// # Errors
+    /// Returns missing definitions, resource errors, selector mismatch or resolver errors.
+    pub async fn effective_settings(
+        &self,
+        id: &str,
+        uid: ResourceId,
+    ) -> Result<EffectiveSettings, Error> {
+        let entry = self
+            .settings
+            .get(id)
+            .ok_or_else(|| Error::Invalid(format!("unknown settings definition: {id}")))?;
+        let resource = self.resource(&entry.definition.kind)?.get(uid).await?;
+        if !entry.definition.matches(&resource["spec"]) {
+            return Err(Error::Invalid(
+                "resource does not match settings definition".into(),
+            ));
+        }
+        let effective = entry.resolver.resolve(uid).await?;
+        // Selectors can change between the generic read and an owner's read.
+        // Returning a mixed snapshot would misattribute values to a package.
+        if resource["metadata"]["revision"].as_u64() != Some(effective.revision) {
+            return Err(Error::Store(setpoint::StoreError::Conflict {
+                uid,
+                expected: resource["metadata"]["revision"]
+                    .as_u64()
+                    .ok_or_else(|| Error::Invalid("resource revision missing".into()))?,
+                actual: effective.revision,
+            }));
+        }
+        Ok(effective)
+    }
     /// Register an existing typed store with its description and admission policy.
     ///
     /// The caller owns storage creation and controller wiring. Registration never

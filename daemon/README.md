@@ -57,10 +57,28 @@ ARR. Read the shared guide for the full contract, including discovery descriptio
 canonical spec schemas, nested error envelopes, and filtered/bounded history.
 
 The daemon adds `GET /api/v1/modules`, returning each configured alias and canonical
-bundle manifest. `setpoint/Invocation.v1alpha1` is its built-in kind. Requests contain
+bundle manifest. `setpoint/Invocation.v1alpha1` executes packages. Requests contain
 `spec: { module, sha256, input }`; invalid aliases, pins, or inputs return 422 with
 `error.code: "invalid_spec"`. Successful observations contain raw output bytes and
 the executed SHA-256. Resource status remains controller-owned.
+
+Settings-aware packages also expose `setpoint/ModuleSettings.v1alpha1`, with a spec
+of `{ module, sha256, values }`. One resource is one independently named configured
+instance. The host obtains its canonical schema and presentation from the pinned
+component and publishes the full resource description through `GET /api/v1/settings`.
+Schema checks and a pure guest validation operation run before a settings write.
+The guest cannot normalize or write settings through this protocol.
+
+Configured invocations add `settings: { kind, uid }` referencing their saved
+instance; omission is rejected for a settings-aware package. Ready observations
+record the settings source revision. Settings edits requeue invocations and deletion
+blocks their use. The controller rereads settings before committing and discards
+detected superseded outcomes. This is not an atomic cross-resource transaction;
+readers must compare the recorded settings revision with the current source
+before treating output as current. Settings resources record admitted desired state; application
+is observed per invocation. Ordinary byte-transform packages continue to use
+`{ module, sha256, input }` without settings. See the [configurable package example](../consumers/configurable-text/README.md)
+and the [bounded protocol](../extensions/module-protocol/README.md).
 
 Use `--ui /path/to/dist` to serve a built frontend on the same origin, or
 `--development-origin http://127.0.0.1:5173` for an explicit local development proxy.
@@ -74,10 +92,15 @@ Requests select a configured alias and its exact component SHA-256. The host che
 that digest again for every execution; modifying a bundle cannot redirect an
 existing invocation. Reconfiguring an alias on restart cannot redirect an old
 pending invocation either: it becomes blocked until desired state is explicitly
-updated to an available pin. Already completed observations remain valid historical
-results until their desired generation changes.
+updated to an available pin. Completed ordinary byte-transform observations remain
+valid historical results until their desired generation changes. Configured
+invocations additionally depend on their settings resource and installed component
+pin: removing or replacing that dependency blocks an otherwise ready result.
+History retains the earlier successful event.
 
-Input and output are raw JSON byte arrays limited to 64 KiB. Byte interpretation
+Input and output are raw JSON byte arrays limited to 64 KiB. For configured
+packages, the encoded settings and operation framing must also fit the ABI payload
+limit; admission rejects oversized configured inputs instead of truncating. Byte interpretation
 belongs to the module/application. Components receive no filesystem, network,
 clock, or store capabilities. The host bounds execution fuel, memory, and concurrent
 calls; details are in [the execution limits](../consumers/wasm-labels/README.md#execution-limits). CPU-heavy
@@ -112,9 +135,15 @@ and consumes itself when serving to prevent duplicate runtime starts.
 
 ```sh
 cargo test --locked -p setpoint-server -p setpoint-daemon
+cargo test --locked -p cargo-setpoint --test configurable_settings
 ```
 
 Tests cover canonical REST writes, conflicts, finalizer deletion, malformed writes,
 body/host/origin limits, initial SSE/watch lag/shutdown, real TCP WASM execution,
 SQLite restart, tampering, pinned replacement, durable failures, exclusive ownership,
 and process kill/restart plus SIGTERM with an open SSE subscription (Unix).
+
+The configurable-package test builds a real guest through `cargo-setpoint`, then
+checks dynamically discovered settings, structural and semantic admission failures,
+revision conflicts, dependency-driven output changes, SQLite restart, and stale
+component identity against the same resource API.

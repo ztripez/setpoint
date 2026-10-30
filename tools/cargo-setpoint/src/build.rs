@@ -44,6 +44,7 @@ pub struct Prepared {
     pub version: semver::Version,
     pub bytes: Vec<u8>,
     pub output_root: PathBuf,
+    pub settings: Option<setpoint_module_protocol::SettingsContract>,
 }
 
 pub fn compile(options: &Options) -> anyhow::Result<Prepared> {
@@ -93,6 +94,12 @@ pub fn compile(options: &Options) -> anyhow::Result<Prepared> {
             .as_std_path()
             .join("setpoint-build"),
     };
+    let settings = package
+        .metadata
+        .pointer("/setpoint/settings")
+        .map(|value| serde_json::from_value(value.clone()))
+        .transpose()
+        .context("decode package.metadata.setpoint.settings")?;
     let core = build_core(options, &manifest, package, &target_dir)?;
     let bytes = wit_component::ComponentEncoder::default()
         .validate(true)
@@ -103,6 +110,7 @@ pub fn compile(options: &Options) -> anyhow::Result<Prepared> {
         name: package.name.to_string(),
         version: package.version.clone(),
         bytes,
+        settings,
         output_root: metadata.target_directory.as_std_path().join("setpoint"),
     })
 }

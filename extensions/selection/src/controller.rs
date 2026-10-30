@@ -78,6 +78,27 @@ pub struct RankingController<R: ResourceReader> {
     /// Authored fallback profile; absence does not invent a ranking preference.
     pub default_profile: Option<ResourceRef>,
 }
+
+/// Origin of the selected profile, shared by reconciliation and settings inspection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProfileOrigin {
+    /// The request explicitly selects a profile.
+    Request,
+    /// The host supplied an installation default.
+    Installation,
+}
+
+/// Resolve the authored request override before the installation default.
+///
+/// Absence remains absence: this does not invent a profile or merge profile fields.
+pub fn resolve_profile<'a>(
+    requested: Option<&'a ResourceRef>,
+    default: Option<&'a ResourceRef>,
+) -> Option<(&'a ResourceRef, ProfileOrigin)> {
+    requested
+        .map(|profile| (profile, ProfileOrigin::Request))
+        .or_else(|| default.map(|profile| (profile, ProfileOrigin::Installation)))
+}
 impl<R: ResourceReader> RankingController<R> {
     async fn order(
         &self,
@@ -122,10 +143,7 @@ impl<R: ResourceReader> RankingController<R> {
         request: &Ranking,
         inputs: &mut Inputs<'_, R>,
     ) -> Result<RankingStatus, R::Error> {
-        let profile = request
-            .profile
-            .as_ref()
-            .or(self.default_profile.as_ref())
+        let (profile, _) = resolve_profile(request.profile.as_ref(), self.default_profile.as_ref())
             .ok_or_else(|| {
                 R::invalid("choose a ranking profile or configure ranking.default_profile".into())
             })?;

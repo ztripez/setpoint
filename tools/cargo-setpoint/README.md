@@ -172,3 +172,20 @@ The optional [REST/SSE daemon](../../daemon/README.md) accepts these bundles thr
 `setpoint-module` descriptor and verifier. The daemon admits digest-pinned desired
 invocations and persists their observations; the build tool remains independent of
 resource lifecycle and HTTP.
+
+## Packages with settings
+
+A package can declare `[package.metadata.setpoint.settings]` with
+`format_version = 1`. The builder copies that explicit opt-in to the bundle
+manifest; existing packages without it keep the byte transformation contract.
+The component then implements the [versioned settings protocol](../../extensions/module-protocol/README.md)
+over the unchanged transformation ABI. Verification requests its description,
+checks the schema and presentation, and validates the provided initial fields.
+Required fields may be supplied later by the operator; complete structural and
+semantic admission happens when saving the configured instance.
+
+The [configurable text example](../../consumers/configurable-text/README.md) derives
+its schema from its Rust settings type and supplies labels and task groups. Its
+installed description is exposed by `setpoint-daemon` to an unchanged frontend.
+`run` and `test` still send exactly the supplied bytes: for a settings-aware
+package, those bytes must contain a protocol request rather than plain text.

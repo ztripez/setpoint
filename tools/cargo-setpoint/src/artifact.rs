@@ -20,7 +20,8 @@ pub fn publish(
     let parent = output.unwrap_or(&prepared.output_root);
     std::fs::create_dir_all(parent).context("create artifact parent directory")?;
     let parent = parent.canonicalize()?;
-    let manifest = Manifest::from_component(prepared.name, prepared.version, &prepared.bytes);
+    let mut manifest = Manifest::from_component(prepared.name, prepared.version, &prepared.bytes);
+    manifest.settings = prepared.settings;
     let manifest_bytes = serde_json::to_vec_pretty(&manifest)?;
     // Address the entire descriptor, including identity and the component digest.
     // Identical component bytes under different names/versions remain distinct bundles.

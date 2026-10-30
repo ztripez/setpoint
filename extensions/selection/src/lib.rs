@@ -6,4 +6,7 @@ pub use contracts::{
     Assessment, Candidate, Eligibility, Exclusion, Measurement, RankedCandidate, Ranking,
     RankingStatus,
 };
-pub use controller::{EligibilityGate, Ranker, RankingController, compose, validate_order};
+pub use controller::{
+    EligibilityGate, ProfileOrigin, Ranker, RankingController, compose, resolve_profile,
+    validate_order,
+};

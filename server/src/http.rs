@@ -50,6 +50,8 @@ pub(super) fn routes() -> Router<ServerState> {
     Router::new()
         .route("/kinds", get(kinds))
         .route("/schema", get(schema))
+        .route("/settings", get(settings))
+        .route("/settings/effective", get(effective_settings))
         .route("/resources", get(list).post(create))
         .route("/resources/{uid}", get(read).put(update).delete(delete))
         .route("/events", get(super::events::subscribe))
@@ -78,6 +80,32 @@ pub(super) fn resource<'a>(
         ));
     }
     Ok(state.registry.resource(kind)?)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SettingsQuery {
+    definition: String,
+    uid: ResourceId,
+}
+
+async fn settings(
+    State(state): State<ServerState>,
+) -> Json<Vec<setpoint_settings::SettingsDefinition>> {
+    Json(state.registry.settings())
+}
+
+async fn effective_settings(
+    State(state): State<ServerState>,
+    query: Params<SettingsQuery>,
+) -> Result<Json<setpoint_settings::EffectiveSettings>, ApiError> {
+    let Query(query) = query.map_err(|error| ApiError::bad_request(error.body_text()))?;
+    Ok(Json(
+        state
+            .registry
+            .effective_settings(&query.definition, query.uid)
+            .await?,
+    ))
 }
 
 async fn kinds(State(state): State<ServerState>) -> Json<Vec<Kind>> {

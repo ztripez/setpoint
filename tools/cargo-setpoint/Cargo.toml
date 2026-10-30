@@ -12,6 +12,7 @@ cargo_metadata = "0.20"
 clap = { version = "4", features = ["derive"] }
 semver = { version = "1", features = ["serde"] }
 serde_json = "1"
+setpoint-module-protocol = { path = "../../extensions/module-protocol" }
 setpoint-module = { path = "../../extensions/module" }
 setpoint-wasm = { path = "../../extensions/wasm" }
 sha2 = "0.10"
@@ -20,6 +21,11 @@ tokio = { version = "1", features = ["rt-multi-thread"] }
 wit-component = "0.245.1"
 
 [dev-dependencies]
+setpoint = { path = "../.." }
+setpoint-daemon = { path = "../../daemon" }
+setpoint-server = { path = "../../server" }
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
+tokio = { version = "1", features = ["macros", "net", "time"] }
 wat = "1"
 
 [lints]

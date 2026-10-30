@@ -7,6 +7,7 @@ description = "Reusable local REST/SSE transport and typed resource registration
 publish = false
 
 [dependencies]
+setpoint-settings = { path = "../extensions/settings" }
 setpoint-inputs = { path = "../extensions/inputs" }
 async-stream = "0.3"
 axum = "0.8.9"
