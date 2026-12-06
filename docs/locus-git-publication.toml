@@ -1,0 +1,3 @@
+outcome = "retain"
+conclusion = "The Git extension owns publication state and uses the public Setpoint API for durable reconciliation. The staged extension builds against the existing kernel."
+evidence = ["extensions/git/src/lib.rs", "extensions/git/src/git.rs", "extensions/git/src/main.rs"]

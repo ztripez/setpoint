@@ -222,6 +222,7 @@ builds validated WASM component bundles, and runs byte-fixture tests. It supplie
 - [Snapshots](extensions/snapshot/README.md): refreshable external data with retained success and retry evidence.
 - [Filesystem](extensions/filesystem/README.md): byte evidence, owned staging and non-replacing publication mechanics.
 - [Publication](extensions/publication/README.md): authorized new-destination lifecycle over host-owned journals.
+- [Git outputs](extensions/git/README.md): immutable artifact manifests delivered to a configured results branch.
 
 ARR consumes these implementations through its existing registry and adapters.
 The controller packages do not add media or protocol policy to the kernel.

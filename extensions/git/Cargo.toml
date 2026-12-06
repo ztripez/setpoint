@@ -1,0 +1,18 @@
+[package]
+name = "setpoint-git"
+version = "0.1.0"
+edition = "2024"
+description = "Publish immutable artifact manifests to Git through Setpoint"
+publish = false
+
+[dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+setpoint = { path = "../..", features = ["sqlite"] }
+sha2 = "0.10"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "sync"] }
+
+[lints]
+workspace = true
