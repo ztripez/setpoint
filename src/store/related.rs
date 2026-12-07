@@ -35,6 +35,8 @@ impl RelatedBatch {
                 "Related batches require 1–4096 writes".into(),
             ));
         }
+        #[cfg(not(any(feature = "sqlite", feature = "postgres")))]
+        drop(writes);
         Ok(Self {
             #[cfg(any(feature = "sqlite", feature = "postgres"))]
             kind: S::KIND,
