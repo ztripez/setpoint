@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1
+
+- Streamline the kernel quickstart and public package documentation.
+- Keep MCP discovery compatible with current stable Rust and Clippy.
+
 ## 0.1.0
 
 - Publish the typed reconciliation runtime with in-memory storage and additive

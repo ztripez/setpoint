@@ -1,4 +1,4 @@
-//! @locus component: setpoint.model
+// @locus component: setpoint.model
 
 //! Domain-independent resource, condition, and event types.
 

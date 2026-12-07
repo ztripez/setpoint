@@ -1,4 +1,4 @@
-//! @locus component: setpoint.store
+// @locus component: setpoint.store
 
 //! `PostgreSQL` persistence for resources, schedules and event history.
 

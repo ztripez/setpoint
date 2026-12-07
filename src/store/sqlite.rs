@@ -1,4 +1,4 @@
-//! @locus component: setpoint.store
+// @locus component: setpoint.store
 
 use std::{
     collections::BTreeMap,

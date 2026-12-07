@@ -152,7 +152,7 @@ async fn retry_backoff_delayed_requeue_and_reset_after_success() -> anyhow::Resu
     stop.cancel();
     answer(fifth, Action::AwaitChange)?;
     task.await??;
-    assert!(store.schedules("probe").await?.is_empty());
+    assert_eq!(store.schedules("probe").await?.len(), 0);
     Ok(())
 }
 

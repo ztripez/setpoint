@@ -193,7 +193,7 @@ async fn lifecycle_contract(
             .is_none()
     );
     assert!(store.get(uid).await?.is_none());
-    assert!(store.schedules("controller").await?.is_empty());
+    assert_eq!(store.schedules("controller").await?.len(), 0);
     assert_eq!(store.events(Some(uid)).await?.len(), 1);
     let immediate = store.create(Counter(0), None).await?;
     assert!(
@@ -202,7 +202,7 @@ async fn lifecycle_contract(
             .await?
             .is_none()
     );
-    assert!(store.list().await?.is_empty());
+    assert_eq!(store.list().await?.len(), 0);
     Ok(())
 }
 

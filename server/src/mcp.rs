@@ -2,16 +2,20 @@
 
 //! MCP tools delegate to the same registered stores, admission, and history as REST.
 
-use std::{future::Future, num::NonZeroU64};
+use std::{
+    future::{Future, ready},
+    num::NonZeroU64,
+};
 
 use rmcp::{
     ErrorData, RoleServer, ServerHandler,
     handler::server::{router::tool::ToolRouter, tool::ToolCallContext, wrapper::Parameters},
     model::{
-        CallToolRequestParams, CallToolResponse, CallToolResult, GetPromptRequestParams,
-        GetPromptResponse, Implementation, ListPromptsResult, ListResourceTemplatesResult,
-        PaginatedRequestParams, PromptsCapability, ReadResourceRequestParams, ReadResourceResponse,
-        ResourcesCapability, ServerCapabilities, ServerConfig,
+        CacheScope, CallToolRequestParams, CallToolResponse, CallToolResult,
+        GetPromptRequestParams, GetPromptResponse, Implementation, ListPromptsResult,
+        ListResourceTemplatesResult, ListToolsResult, PaginatedRequestParams, PromptsCapability,
+        ProtocolVersion, ReadResourceRequestParams, ReadResourceResponse, ResourcesCapability,
+        ServerCapabilities, ServerConfig,
     },
     service::RequestContext,
     tool, tool_handler, tool_router,
@@ -301,12 +305,26 @@ impl ServerHandler for McpHandler {
             .await
     }
 
-    async fn list_resource_templates(
+    fn list_tools(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        context: RequestContext<RoleServer>,
+    ) -> impl Future<Output = Result<ListToolsResult, ErrorData>> {
+        let supports_cache_hints = context
+            .protocol_version()
+            .is_some_and(|version| version >= ProtocolVersion::V_2026_07_28);
+        let mut result = ListToolsResult::with_all_items(self.tool_router.list_all());
+        result.ttl_ms = supports_cache_hints.then_some(0);
+        result.cache_scope = supports_cache_hints.then_some(CacheScope::Public);
+        ready(Ok(result))
+    }
+
+    fn list_resource_templates(
         &self,
         _request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
-    ) -> Result<ListResourceTemplatesResult, ErrorData> {
-        Ok(mcp_resources::templates(&self.registry))
+    ) -> impl Future<Output = Result<ListResourceTemplatesResult, ErrorData>> {
+        ready(Ok(mcp_resources::templates(&self.registry)))
     }
 
     async fn read_resource(
@@ -322,18 +340,18 @@ impl ServerHandler for McpHandler {
         .await
     }
 
-    async fn list_prompts(
+    fn list_prompts(
         &self,
         _request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
-    ) -> Result<ListPromptsResult, ErrorData> {
-        Ok(ListPromptsResult::with_all_items(
+    ) -> impl Future<Output = Result<ListPromptsResult, ErrorData>> {
+        ready(Ok(ListPromptsResult::with_all_items(
             self.registry
                 .prompts
                 .values()
                 .map(|prompt| prompt.descriptor.clone())
                 .collect(),
-        ))
+        )))
     }
 
     async fn get_prompt(

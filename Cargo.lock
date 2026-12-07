@@ -2299,7 +2299,7 @@ dependencies = [
 
 [[package]]
 name = "setpoint"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -2455,7 +2455,7 @@ dependencies = [
 
 [[package]]
 name = "setpoint-server"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "async-stream",

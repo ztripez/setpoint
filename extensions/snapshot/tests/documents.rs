@@ -214,7 +214,7 @@ async fn operational_errors_and_stale_fetches_cannot_replace_the_checkpoint() ->
     let current = read(&store, &request).await?;
     assert_eq!(current.spec.revision, 1);
     assert_eq!(current.status.data, Status::default());
-    assert!(store.events(Some(current.metadata.uid)).await?.is_empty());
+    assert_eq!(store.events(Some(current.metadata.uid)).await?.len(), 0);
     let mut deleting = current.clone();
     deleting.metadata.deletion_timestamp = Some(Utc::now());
     assert_eq!(

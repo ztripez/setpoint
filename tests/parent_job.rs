@@ -129,8 +129,8 @@ async fn deletes_pending_job(
         Ok::<_, anyhow::Error>(())
     })
     .await??;
-    assert!(jobs.list().await?.is_empty());
-    assert!(jobs.schedules("square-jobs").await?.is_empty());
+    assert_eq!(jobs.list().await?.len(), 0);
+    assert_eq!(jobs.schedules("square-jobs").await?.len(), 0);
     shutdown.cancel();
     task.await??;
     Ok(())

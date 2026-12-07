@@ -1,4 +1,4 @@
-//! @locus component: setpoint.store
+// @locus component: setpoint.store
 
 //! Shared database polling; only changes to this kind's resources wake subscribers.
 

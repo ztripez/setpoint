@@ -15,7 +15,7 @@ async fn actual_ffprobe_reads_embedded_tags_and_technical_properties() -> anyhow
     assert_eq!(result.streams[0].codec_type.as_deref(), Some("audio"));
     assert_eq!(result.streams[0].sample_rate.as_deref(), Some("8000"));
     assert_eq!(result.streams[0].width, None);
-    assert!(!result.program_version.version.is_empty());
+    assert_ne!(result.program_version.version.len(), 0);
     let invalid = dir.path().join("invalid.wav");
     tokio::fs::write(&invalid, b"not a media container").await?;
     assert!(matches!(

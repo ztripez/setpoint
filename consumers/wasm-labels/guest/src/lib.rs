@@ -8,6 +8,10 @@ use std::{collections::BTreeMap, string::String, vec::Vec};
     unsafe_code,
     reason = "wit-bindgen owns the generated canonical ABI exports"
 )]
+#[expect(
+    clippy::same_length_and_capacity,
+    reason = "wit-bindgen generates the ownership transfer for exact-size ABI buffers"
+)]
 mod bindings {
     wit_bindgen::generate!({
         path: "../../../extensions/wasm/wit",

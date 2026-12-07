@@ -173,7 +173,7 @@ async fn unsupported_source_is_blocked_without_claiming_cleanup_or_repeating_eve
     assert!(
         matches!(blocked.status.data, AcquisitionStatus::Unavailable { message } if message.contains("unsupported acquisition source"))
     );
-    assert!(blocked.metadata.finalizers.is_empty());
+    assert_eq!(blocked.metadata.finalizers.len(), 0);
     step(&controller, &store, request.metadata.uid).await?;
     assert_eq!(
         store

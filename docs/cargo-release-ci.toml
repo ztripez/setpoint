@@ -1,0 +1,3 @@
+outcome = "retain"
+conclusion = "MCP discovery retains its resource, prompt, and tool metadata while its synchronous handlers return completed futures. Architecture setup remains in the agent guide."
+evidence = ["server/src/mcp.rs", "server/tests/mcp.rs", "AGENTS.md"]

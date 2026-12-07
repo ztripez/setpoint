@@ -1,6 +1,6 @@
-//! @locus component: setpoint.runtime
-//! @locus depends: setpoint.model
-//! @locus depends: setpoint.store
+// @locus component: setpoint.runtime
+// @locus depends: setpoint.model
+// @locus depends: setpoint.store
 
 //! Controllers, delayed deduplicated work, error policy, and coordinated shutdown.
 

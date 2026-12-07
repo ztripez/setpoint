@@ -132,8 +132,8 @@ async fn publication_and_cleanup_recover_before_status_is_saved() -> anyhow::Res
     let library = Library::open(&state).await?;
     job_step(&library, uid).await?;
     item_step(&library, item.metadata.uid).await?;
-    assert!(library.items().await?.is_empty());
-    assert!(library.jobs().await?.is_empty());
+    assert_eq!(library.items().await?.len(), 0);
+    assert_eq!(library.jobs().await?.len(), 0);
     assert!(!library.files.directory(uid).exists());
     assert_eq!(fs::read(source).await?, b"media");
     Ok(())
@@ -196,13 +196,13 @@ async fn cleanup_failure_remains_visible_and_retains_finalizers() -> anyhow::Res
     assert!(job_step(&library, uid).await.is_err());
     item_step(&library, item.metadata.uid).await?;
     let current = &library.items().await?[0];
-    assert!(!current.metadata.finalizers.is_empty());
+    assert_ne!(current.metadata.finalizers.len(), 0);
     assert!(matches!(current.status.data, MediaStatus::Blocked { .. }));
     assert_eq!(fs::read(&unexpected).await?, b"keep");
     fs::remove_file(unexpected).await?;
     job_step(&library, uid).await?;
     item_step(&library, item.metadata.uid).await?;
-    assert!(library.items().await?.is_empty());
+    assert_eq!(library.items().await?.len(), 0);
     Ok(())
 }
 
@@ -270,7 +270,7 @@ async fn live_controllers_report_missing_sources_repair_output_and_observe_chang
             Ok::<_, anyhow::Error>(())
         })
         .await??;
-        assert!(library.jobs().await?.is_empty());
+        assert_eq!(library.jobs().await?.len(), 0);
         assert!(!path.exists());
         assert!(source.exists());
         Ok::<_, anyhow::Error>(())
@@ -309,7 +309,7 @@ async fn input_validation_prevents_path_escape_and_managed_sources() -> anyhow::
             .await
             .is_err()
     );
-    assert!(library.items().await?.is_empty());
+    assert_eq!(library.items().await?.len(), 0);
     Ok(())
 }
 
@@ -354,7 +354,7 @@ async fn job_created_before_parent_status_is_adopted_after_reopen() -> anyhow::R
     item_step(&library, item.metadata.uid).await?;
     assert_eq!(only_job(&library).await?.metadata.uid, uid);
     let done = finish_job(&state, uid).await?;
-    assert!(fs::read(library.files.destination(&done)).await?.is_empty());
+    assert_eq!(fs::read(library.files.destination(&done)).await?.len(), 0);
     Ok(())
 }
 

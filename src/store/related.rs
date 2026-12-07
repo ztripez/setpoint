@@ -1,4 +1,4 @@
-//! @locus component: setpoint.store
+// @locus component: setpoint.store
 
 //! Typed companion writes for transactions spanning resource kinds.
 use super::{SpecWrite, StoreError, validate_kind};

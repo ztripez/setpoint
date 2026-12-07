@@ -1,5 +1,5 @@
-//! @locus component: setpoint.store
-//! @locus depends: setpoint.model
+// @locus component: setpoint.store
+// @locus depends: setpoint.model
 
 //! Storage contracts and implementations. Every mutation uses optimistic concurrency.
 

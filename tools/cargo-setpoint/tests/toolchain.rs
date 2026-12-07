@@ -261,7 +261,7 @@ fn external_module_build_verify_run_test_and_failures() -> anyhow::Result<()> {
     std::fs::write(&source, "//! Invalid extension.\npub fn unrelated() {}\n")?;
     let incompatible = tool(&project, &build)?;
     assert!(!incompatible.status.success());
-    assert!(incompatible.stdout.is_empty());
+    assert_eq!(incompatible.stdout.len(), 0);
     assert_eq!(std::fs::read_dir(&output)?.count(), count);
     success(tool(root, &["verify", string(&artifact)?])?)?;
     std::fs::write(&source, original.replace("    Ok(input)", "    if cfg!(feature = \"alternate\") { Ok(input.into_iter().rev().collect()) } else { Ok(input) }"))?;

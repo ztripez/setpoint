@@ -192,7 +192,7 @@ async fn ready_metadata_survives_reopen_without_running_provider_again() -> anyh
     step(&library, request.metadata.uid).await?;
     assert_eq!(library.probes().await?, vec![expected]);
     library.unprobe(request.metadata.uid).await?;
-    assert!(library.probes().await?.is_empty());
+    assert_eq!(library.probes().await?.len(), 0);
     assert_eq!(library.items().await?.len(), 1);
     Ok(())
 }

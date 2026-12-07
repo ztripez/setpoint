@@ -1,4 +1,4 @@
-//! @locus component: setpoint.store
+// @locus component: setpoint.store
 
 //! Shared validation and preparation for atomic desired-state batches.
 use super::{Mutation, StoreError, mutation};

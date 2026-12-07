@@ -220,7 +220,7 @@ fn every_durable_lifecycle_step_survives_a_new_process() -> anyhow::Result<()> {
     runtime.block_on(async {
         let store = SqliteStore::<FileReplica>::open(&database).await?;
         assert!(store.get(uid).await?.is_none());
-        assert!(!store.events(Some(uid)).await?.is_empty());
+        assert_ne!(store.events(Some(uid)).await?.len(), 0);
         Ok::<_, anyhow::Error>(())
     })?;
     assert_eq!(std::fs::read(&source)?, b"contents");

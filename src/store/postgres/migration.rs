@@ -1,4 +1,4 @@
-//! @locus component: setpoint.store
+// @locus component: setpoint.store
 
 //! Offline, one-way transfer of a Setpoint SQLite snapshot to `PostgreSQL`.
 

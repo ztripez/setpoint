@@ -474,7 +474,7 @@ async fn invalid_requests_surface_errors_without_authoring_status_or_mutating() 
     assert_eq!(unknown["error"]["code"], -32602);
     assert_eq!(unknown["error"]["message"], "tool not found");
     assert!(unknown.get("result").is_none());
-    assert!(fixture.store.list().await?.is_empty());
+    assert_eq!(fixture.store.list().await?.len(), 0);
     Ok(())
 }
 
@@ -711,7 +711,7 @@ async fn transport_limits_and_shutdown_cancel_pending_admission() -> Result<()> 
         .await
         .context("shutdown left the admission future running")?;
     fixture.gate.release.notify_one();
-    assert!(fixture.store.list().await?.is_empty());
+    assert_eq!(fixture.store.list().await?.len(), 0);
     assert_shutdown_rejects_new_create(&fixture).await?;
     Ok(())
 }
@@ -752,7 +752,7 @@ async fn assert_shutdown_rejects_new_create(fixture: &Fixture) -> Result<()> {
             .is_err(),
         "a request received after shutdown started admission"
     );
-    assert!(fixture.store.list().await?.is_empty());
+    assert_eq!(fixture.store.list().await?.len(), 0);
     Ok(())
 }
 
@@ -867,38 +867,7 @@ async fn host_operations_share_rest_mcp_contract_and_registered_reads() -> Resul
     )
     .await?;
 
-    let tools = rpc(&app, "tools/list", json!({})).await?;
-    assert!(
-        tools["result"]["tools"]
-            .as_array()
-            .context("discovered tools")?
-            .iter()
-            .any(|tool| tool["name"] == "catalog_lookup"
-                && tool["inputSchema"]["properties"]["name"]["type"] == "string")
-    );
-    let get = |path| send(&app, "GET", path, &[("host", HOST)], Body::empty());
-    let rest_value = json_body(get("/api/v1/catalog?name=demo").await?).await?;
-    let mcp_value = output(&invoke(&app, "catalog_lookup", json!({"name":"demo"})).await?)?;
-    assert_eq!(rest_value, json!(["echo", "demo"]));
-    assert_eq!(rest_value, mcp_value["result"]);
-    let denied = get("/api/v1/catalog?name=private").await?;
-    assert_eq!(denied.status(), StatusCode::FORBIDDEN);
-    assert_eq!(json_body(denied).await?["error"]["code"], "forbidden");
-    error_code(
-        &invoke(&app, "catalog_lookup", json!({"name":"private"})).await?,
-        "forbidden",
-    );
-    let invalid = get("/api/v1/catalog?name=demo&extra=unexpected").await?;
-    assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
-    error_code(
-        &invoke(
-            &app,
-            "catalog_lookup",
-            json!({"name":"demo","extra":"unexpected"}),
-        )
-        .await?,
-        "invalid_request",
-    );
+    assert_catalog_operation(&app).await?;
 
     let templates = rpc(&app, "resources/templates/list", json!({})).await?;
     let template = templates["result"]["resourceTemplates"][0]["uriTemplate"]
@@ -915,7 +884,8 @@ async fn host_operations_share_rest_mcp_contract_and_registered_reads() -> Resul
         note.metadata.uid,
         Note::KIND
     );
-    assert_eq!(mcp_resource, json_body(get(&url).await?).await?);
+    let response = send(&app, "GET", &url, &[("host", HOST)], Body::empty()).await?;
+    assert_eq!(mcp_resource, json_body(response).await?);
     let other = format!(
         "setpoint://resources/{}?kind=fixture%2FUnexposed.v1",
         unexposed_resource.metadata.uid,
@@ -935,9 +905,50 @@ async fn host_operations_share_rest_mcp_contract_and_registered_reads() -> Resul
         unexposed_resource.metadata.uid.to_string()
     );
 
-    let prompts = rpc(&app, "prompts/list", json!({})).await?;
+    assert_catalog_prompt(&app).await?;
+    Ok(())
+}
+
+async fn assert_catalog_operation(app: &Router) -> Result<()> {
+    let tools = rpc(app, "tools/list", json!({})).await?;
+    assert!(
+        tools["result"]["tools"]
+            .as_array()
+            .context("discovered tools")?
+            .iter()
+            .any(|tool| tool["name"] == "catalog_lookup"
+                && tool["inputSchema"]["properties"]["name"]["type"] == "string")
+    );
+    let get = |path| send(app, "GET", path, &[("host", HOST)], Body::empty());
+    let rest_value = json_body(get("/api/v1/catalog?name=demo").await?).await?;
+    let mcp_value = output(&invoke(app, "catalog_lookup", json!({"name":"demo"})).await?)?;
+    assert_eq!(rest_value, json!(["echo", "demo"]));
+    assert_eq!(rest_value, mcp_value["result"]);
+    let denied = get("/api/v1/catalog?name=private").await?;
+    assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+    assert_eq!(json_body(denied).await?["error"]["code"], "forbidden");
+    error_code(
+        &invoke(app, "catalog_lookup", json!({"name":"private"})).await?,
+        "forbidden",
+    );
+    let invalid = get("/api/v1/catalog?name=demo&extra=unexpected").await?;
+    assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
+    error_code(
+        &invoke(
+            app,
+            "catalog_lookup",
+            json!({"name":"demo","extra":"unexpected"}),
+        )
+        .await?,
+        "invalid_request",
+    );
+    Ok(())
+}
+
+async fn assert_catalog_prompt(app: &Router) -> Result<()> {
+    let prompts = rpc(app, "prompts/list", json!({})).await?;
     assert_eq!(prompts["result"]["prompts"][0]["name"], "catalog_help");
-    let prompt = rpc(&app, "prompts/get", json!({"name":"catalog_help"})).await?;
+    let prompt = rpc(app, "prompts/get", json!({"name":"catalog_help"})).await?;
     assert_eq!(
         prompt["result"]["messages"][0]["content"]["text"],
         "Describe the catalog"

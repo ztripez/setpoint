@@ -273,6 +273,6 @@ async fn local_notification_lag_cannot_hide_external_batch_deletion() -> anyhow:
             .context("batch deletion")??,
         WatchEvent::Resync
     );
-    assert!(local.list().await?.is_empty());
+    assert_eq!(local.list().await?.len(), 0);
     Ok(())
 }

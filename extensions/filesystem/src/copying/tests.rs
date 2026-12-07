@@ -81,6 +81,6 @@ async fn copying_checks_source_before_touching_staging_and_handles_empty_files()
     };
     assert_eq!(output.bytes, 0);
     assert_eq!(sha256, digest(&source).await?);
-    assert!(fs::read(&partial).await?.is_empty());
+    assert_eq!(fs::read(&partial).await?.len(), 0);
     Ok(())
 }

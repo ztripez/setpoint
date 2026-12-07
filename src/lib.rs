@@ -1,7 +1,7 @@
-//! @locus component: setpoint.api
-//! @locus depends: setpoint.model
-//! @locus depends: setpoint.runtime
-//! @locus depends: setpoint.store
+// @locus component: setpoint.api
+// @locus depends: setpoint.model
+// @locus depends: setpoint.runtime
+// @locus depends: setpoint.store
 
 #![doc = include_str!("../README.md")]
 

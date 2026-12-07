@@ -219,10 +219,11 @@ fn queued_connection_reads_do_not_starve_unrelated_database_work() -> anyhow::Re
         for read in reads {
             assert_eq!(read.await?.len(), 1);
         }
-        assert!(
+        assert_eq!(
             outcome
                 .context("queued readers exhausted the blocking pool")??
-                .is_empty()
+                .len(),
+            0
         );
         Ok(())
     })

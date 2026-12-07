@@ -260,7 +260,7 @@ async fn browser_protection_and_body_limits_apply_before_mutation() -> Result<()
             .0,
         StatusCode::PAYLOAD_TOO_LARGE
     );
-    assert!(store.list().await?.is_empty());
+    assert_eq!(store.list().await?.len(), 0);
     assert!(
         router(
             Registry::default(),

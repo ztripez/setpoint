@@ -19,7 +19,7 @@ async fn membership_and_revisions_follow_the_registered_store() -> anyhow::Resul
     let mut registry = Registry::default();
     registry.register(store.clone(), "Test documents", Ok)?;
     let mut empty = Inputs::new(&registry);
-    assert!(empty.list::<Document>().await?.is_empty());
+    assert_eq!(empty.list::<Document>().await?.len(), 0);
     let doc = store.create(Document("first".into()), None).await?;
     assert!(!empty.current().await?);
     let mut inputs = Inputs::new(&registry);
@@ -27,7 +27,7 @@ async fn membership_and_revisions_follow_the_registered_store() -> anyhow::Resul
         inputs.observe::<Document>(&doc.reference()).await?,
         Some(doc.clone())
     );
-    assert!(inputs.versions().is_empty());
+    assert_eq!(inputs.versions().len(), 0);
     inputs.require::<Document>(&doc.reference()).await?;
     assert_eq!(inputs.versions()[0].revision, Some(doc.metadata.revision));
     assert!(inputs.current().await?);

@@ -1,4 +1,4 @@
-//! @locus component: setpoint.runtime
+// @locus component: setpoint.runtime
 
 use std::{
     collections::{HashMap, HashSet},
