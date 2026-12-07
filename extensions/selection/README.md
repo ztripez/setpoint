@@ -1,39 +1,37 @@
 # setpoint-selection
 
-Add the library with `cargo add setpoint-selection`. See the [Rust API reference](https://docs.rs/setpoint-selection).
+Evaluate which candidates meet an application's requirements and explain their
+ranking. A `Ranking` resource records an opinion based on observed inputs.
 
-Independent candidate opinions for Setpoint. This optional package owns
-`Candidate`, `Ranking`, eligibility results, ranked explanations, and the
-`RankingController`. It uses `setpoint-inputs` for authoritative dependency
-tracking and `setpoint-content::status` for atomic status/history writes.
+## Install
 
-A host supplies a resource reader, eligibility gates, rankers, an optional
-authored default profile, a stable history source, and an error classifier.
-Host composition must reject duplicate gate intent kinds and ranker profile
-kinds. It also owns resource admission, watches and runtime registration.
-
-Eligibility filters candidates before preference ordering. Hard exclusions stay
-excluded; every eligible candidate must occur exactly once with an explanation.
-Secondary profiles reorder only ties explicitly declared by the primary ranker.
-A changed dependency requeues the evaluation instead of committing an obsolete
-opinion. Operational errors propagate for retry; host-classified invalid inputs
-produce a visible blocked opinion.
-
-An opinion cannot authorize acquisition, publication or deletion. ARR retains
-its selection context, evidence, choice authorization, download policy and media
-identity checks. This package has no TV, music or transfer-protocol implementation.
-
-Existing `arr/Candidate.v1alpha1` and `arr/Ranking.v1alpha1` kind identifiers and
-serialized contracts are intentionally preserved for the installed consumer.
-They are historical storage identifiers, not restrictions on domain use.
-
-The integration test in `tests/documents.rs` uses Setpoint server's separate
-registry and document resources, without ARR or a running HTTP server. It checks
-hard eligibility, dependency revisions, operational failure propagation and
-history attribution. ARR keeps its tie, stale-input and selection-policy tests.
-
-Run from the Setpoint workspace:
+Use Rust 1.93 or later.
 
 ```sh
-cargo test -p setpoint-selection -p setpoint-server --tests
+cargo add setpoint-selection
 ```
+
+## Use
+
+1. Provide a `ResourceReader` for candidate and policy inputs.
+2. Implement `EligibilityGate` to exclude candidates and `Ranker` to order the
+   eligible candidates. Configure an optional default ranking profile and a
+   stable event-history source. Register unique gate intent and ranker profile
+   kinds.
+3. Register `RankingController` with the Setpoint runtime and wire watches for
+   the dependencies that should trigger another evaluation.
+4. Read the resulting `RankingStatus` for eligibility, ordering, and explanations.
+   Use the types' `ResourceSpec::KIND` values when querying a resource store.
+
+## Decision contract
+
+Eligibility runs before ranking. Each eligible candidate occurs once in the
+ordering with an explanation. A secondary profile only reorders ties defined by
+the primary profile. A changed input triggers another evaluation, an
+operational error goes through runtime retry, and invalid input identified by
+the host produces a blocked opinion.
+
+The application owns the authority to act on an opinion. Revalidate relevant
+inputs before acquiring, publishing, or deleting content.
+
+See the [Rust API reference](https://docs.rs/setpoint-selection).

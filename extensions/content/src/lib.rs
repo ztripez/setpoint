@@ -3,8 +3,7 @@
 //! Optional, domain-neutral content controllers built on Setpoint.
 //!
 //! Providers own transport work; applications own suitability and selection policy.
-//! Persisted `arr/*` kind names are retained because deployed resources use them.
-//! This package has no dependency on ARR, a registry, HTTP serving or media schemas.
+//! Use the declared kind constants when reading or writing persisted resources.
 mod acquisition;
 mod artifact;
 mod contracts;

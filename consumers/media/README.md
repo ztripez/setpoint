@@ -1,10 +1,11 @@
-# Local media consumer
+# setpoint-media
 
-`setpoint-media` is the first application consumer of Setpoint. It keeps local source files imported into a managed library through item and import-job controllers. An optional durable probe request asks a third controller to extract local container, stream, and embedded-tag metadata with ffprobe. Importing itself treats contents as opaque bytes; it does not require ffprobe.
+Import local files into a managed library using Setpoint item and import-job
+controllers. An optional probe request extracts container, stream, and embedded
+tag metadata using `ffprobe`. Importing copies bytes and works without a probe.
 
-The application is a separate Cargo package and depends only on Setpoint's public API. All media types, relationships, paths, and import rules live here.
-
-The separate [ARR project](../../docs/arr-project.md) uses this consumer's implementation experience to develop a broader media application. This importer's path-based `MediaItem` is specific to local copying; it does not define ARR's future entity, artifact, or location contracts.
+This example runs from a Setpoint source checkout. It requires Rust 1.93 or later.
+Set `CARGO_TARGET_DIR` to an external build directory before running it.
 
 ## Run
 

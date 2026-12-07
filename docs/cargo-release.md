@@ -7,9 +7,13 @@ examples in the package READMEs use the published crates.
 
 ## Release order
 
-Within each group, Cargo publishes dependencies before the crates that use them.
-Run the verification command from the workspace root with `--dry-run` before
-each upload. Cargo verifies packages from extracted archives.
+Within each group, select crates whose release versions are absent from crates.io.
+Cargo publishes dependencies before the crates that use them. Use `--dry-run`
+from the workspace root to verify the selected packages from extracted archives
+before an upload.
+
+An uploaded version remains reserved after a yank. Increment that crate's
+version and update the workspace lockfile before preparing another archive.
 
 ```sh
 cargo publish --locked --all-features -p setpoint -p setpoint-inputs -p setpoint-server
@@ -26,12 +30,12 @@ examples and reference guests in the workspace.
 
 ## Consumer verification
 
-Run the [kernel quickstart](../README.md#use-in-an-application) in a standalone
+Run the [kernel quickstart](../README.md#quickstart) in a standalone
 Cargo project. Exercise the storage backends separately. Test the default REST
 operation and repeat with the `mcp` feature enabled to verify the shared result.
 Use a disposable PostgreSQL database for the PostgreSQL check and migration.
 
 Install the daemon and tooling with `cargo install --locked` in a scratch
-installation root. Follow the [daemon walkthrough](../daemon/README.md#run)
+installation root. Follow the [daemon walkthrough](../daemon/README.md#run-an-echo-module)
 from scaffold to a successful invocation. Verify the docs.rs builds after the
 registry has indexed each uploaded version.

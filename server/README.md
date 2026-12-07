@@ -1,23 +1,85 @@
-# Shared Setpoint REST, SSE, and MCP server
+# setpoint-server
 
-`setpoint-server` provides typed resource registration, asynchronous admission,
-REST operations, SSE invalidations, MCP tools, local browser protection, static frontend
-hosting, and coordinated HTTP/runtime shutdown. ARR and `setpoint-daemon` both use
-this implementation. It has no WASM dependency and does not choose an application's
-database location or resource kinds. The Setpoint kernel stays independent of HTTP.
+Host typed Setpoint resources over REST and server-sent events (SSE). Enable
+the `mcp` feature to expose the same registered stores over the Model Context
+Protocol. Applications provide the storage, admission rules, and reconciliation
+runtime. This crate handles HTTP requests, routing, and shutdown.
 
-## Installation
+## Quickstart
+
+Use Rust 1.93 or later. Run `cargo new resource-server`, enter the new
+directory, and add these dependencies to `Cargo.toml`.
 
 ```toml
 [dependencies]
+schemars = "1"
+serde = { version = "1", features = ["derive"] }
+setpoint = "0.1"
 setpoint-server = "0.1"
-# For MCP, use setpoint-server = { version = "0.1", features = ["mcp"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"] }
 ```
 
-The default build includes REST, SSE, the resource registry, and optional frontend
-serving. The additive `mcp` feature provides Streamable HTTP, native MCP resource
-and prompt registration, and MCP bindings for typed operations. See the
-[Rust API reference](https://docs.rs/setpoint-server).
+Save this as `src/main.rs`. It serves an in-memory store for notes on loopback.
+
+```rust
+use std::{convert::Infallible, sync::Arc};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use setpoint::{CancellationToken, MemoryStore, ResourceSpec};
+use setpoint_server::{Options, Registry, router, serve};
+use tokio::net::TcpListener;
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
+struct Note {
+    text: String,
+}
+
+impl ResourceSpec for Note {
+    const KIND: &'static str = "example.Note";
+    type Status = ();
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let store = Arc::new(MemoryStore::<Note>::new()?);
+    let mut registry = Registry::default();
+    registry.register(store, "A short note", Ok)?;
+
+    let listener = TcpListener::bind("127.0.0.1:3080").await?;
+    let shutdown = CancellationToken::new();
+    let app = router(
+        registry,
+        listener.local_addr()?,
+        Options::default(),
+        shutdown.clone(),
+    )
+    .await?;
+    serve(listener, app, shutdown, |_| async {
+        Ok::<(), Infallible>(())
+    })
+    .await?;
+    Ok(())
+}
+```
+
+Run `cargo run`. From another terminal, create and list a note.
+
+```sh
+base=http://127.0.0.1:3080
+curl -fsS -X POST "$base/api/v1/resources?kind=example.Note" \
+  -H 'Content-Type: application/json' --data '{"spec":{"text":"Hello"}}'
+curl -fsS "$base/api/v1/resources?kind=example.Note"
+```
+
+The list contains the new resource with its UID, revision, spec, and status
+envelope. A real application supplies its controller future to `serve` and
+cancels the shared token during shutdown.
+
+## Cargo features
+
+The default build includes REST, SSE, resource admission, and static frontend
+serving. Set `setpoint-server = { version = "0.1", features = ["mcp"] }` to add
+Streamable HTTP, MCP tool bindings, native resources, and prompts.
 
 ## Registration and hosting
 
@@ -47,13 +109,12 @@ and JSON schemas derive from the canonical Rust spec type.
   listeners. Browser origins must match the request Host over HTTP or HTTPS, or
   one of the explicitly permitted local/development origins. Defaults to `false`.
 * `api_routes`: application-specific routes mounted under `/api/v1`, with the same
-  Host/origin policy. Do not overlap built-in paths. The WASM daemon uses this for
-  its module catalog; module installation is not part of the shared transport.
+  Host/origin policy. Choose paths that do not overlap built-in routes.
 
 Pass the resulting router and the same shutdown token to
 `serve(listener, router, shutdown, |token| run_application(token)).await`. The
-application owns controller composition. Successful completion of a catalog-only
-runtime keeps HTTP available until cancellation. Runtime/HTTP failure cancels the
+application owns controller composition. When the application future finishes successfully, HTTP stays available until
+cancellation. Runtime/HTTP failure cancels the
 peer and is returned. Shutdown closes SSE and MCP requests and drains active work for at most ten
 seconds; a drain timeout is an error. Already-started blocking work can outlive a
 dropped future, so the embedding host owns process termination. This library does
@@ -111,11 +172,6 @@ and other operations accept a JSON body. MCP uses a JSON argument object and
 discovers its schema from the Rust input type. A successful shared tool returns
 the REST response body under `structuredContent.result`.
 
-For example, the daemon exposes its module catalog through
-`GET /api/v1/modules` and `setpoint_modules`. A host can supply another operation
-with `register_operation` while keeping the domain controller on its normal
-resource and reconciliation path.
-
 A registered Setpoint kind already participates in generic REST and MCP tools.
 Opt a kind into native MCP reads with `Registry::expose_mcp_resources`. Clients
 can discover URI templates with `resources/templates/list` and fetch the same
@@ -127,10 +183,10 @@ Register native MCP prompts with `Registry::register_mcp_prompt`. Prompt
 renderers own argument validation. HTTP-specific features continue to use
 `Options::api_routes`. Both use the shared listener's request policy.
 
-For example, the daemon binds its catalog with one operation. Read it with
-`GET /api/v1/modules`, or initialize an MCP client and call `setpoint_modules`
-with `arguments: {}`. REST returns the catalog array directly. MCP returns the same
-array in `structuredContent.result`. Both surfaces use the same handler.
+For a shared operation with path `/catalog` and tool name `catalog_lookup`,
+send `GET /api/v1/catalog?name=demo` over REST or call `catalog_lookup` with
+`{"name":"demo"}` over MCP. The tool returns the same handler output under
+`structuredContent.result`.
 
 ## REST contract
 
@@ -212,20 +268,7 @@ There is no authentication, TLS, or general CORS. Applications opting into any H
 also opt out of DNS rebinding protection; their listener determines network
 reachability. Application extension routes use the same policy as built-in routes.
 
-## Verification
+## API reference
 
-```sh
-cargo test --locked -p setpoint-server
-cargo test --locked -p setpoint-server --features mcp --test mcp
-```
-
-The former ARR transport tests live here and cover discovery/schema shape, error
-envelopes, revision conflicts, deletion/finalizers, admission, body limits, history
-filtering/ordering/truncation, SQLite cross-connection SSE, and SPA/API routing.
-Memory-store tests cover watch lag. Hosting tests exercise async normalization,
-shared typed store identity, development origins, extension protection, catalog-only
-hosting, peer failure, and bounded shutdown. ARR retains domain/CLI tests and live
-browser tests that exercise this shared server through its application composition.
-MCP tests exercise protocol initialization and discovery, real TCP calls,
-REST/MCP store identity, admission, revisions, finalizers, history, request limits,
-Host/origin protection, and cancellation during a pending tool call.
+See [setpoint-server on docs.rs](https://docs.rs/setpoint-server) for Rust types and
+the feature requirements of each method.

@@ -1,31 +1,39 @@
 # setpoint-inputs
 
-Add the library with `cargo add setpoint-inputs`. See the [Rust API reference](https://docs.rs/setpoint-inputs).
+Track the resource revisions that a Setpoint controller used to make a decision.
+Use this library when a controller reads resources from more than one store or
+needs to tell whether a collection changed during evaluation.
 
-Revision-tracked reads over a host's existing authoritative Setpoint stores.
-The package owns `InputVersion`, `ResourceReader`, and `Inputs`; it does not
-open stores, register resources, run controllers, or depend on an HTTP server.
+## Install
 
-Implement `ResourceReader` on the host registry. Its default typed reads decode
-the canonical resource envelope; a host may override those reads to use its
-existing typed store directly. ARR does that for SQLite; Setpoint server uses
-its registered resource access interface. Both use the same tracking code.
+Use Rust 1.93 or later.
 
-`read` and `list` retain revisions for a durable decision. `observe`,
-`observe_collection`, and `observe_resources` participate in the current
-evaluation's coherence check without retaining revisions. Collection membership
-is checked even when initially empty. Reading conflicting revisions cannot erase
-the mixed observation. Missing resources are distinct from storage failures.
+```sh
+cargo add setpoint-inputs
+```
 
-`Inputs::context` exposes only host-selected read-only configuration. ARR supplies
-its state directory path and Setpoint server supplies unit; neither exposes its
-write-capable registry through this method. Implementors must preserve that
-capability boundary.
+## Use
 
-`current()` is a read check, not a transaction, snapshot isolation, or a fence
-against concurrent side effects. An action controller must revalidate authority
-before performing external work. Retained versions do not encode collection
-membership, so consumers must reevaluate collection gates when authorizing work.
+1. Implement `ResourceReader` for the layer that already owns your typed stores.
+   Use `get_raw` and `list_raw` to return canonical resource envelopes. Return a
+   read error when the store is unavailable and `None` only for confirmed absence.
+2. Create an `Inputs` from that reader for each evaluation. Use `read` and `list`
+   for inputs whose revisions should accompany a durable decision. Use `observe`,
+   `observe_collection`, or `observe_resources` for reads that only need to
+   participate in the current evaluation's consistency check.
+3. Call `current()` before recording the decision. Reevaluate if a revision or
+   collection membership changed. Save `versions()` with the decision when it
+   needs to carry the revisions it used.
 
-Cross-host tests live in `server/tests/tracked_inputs.rs`; ARR retains its
-SQLite-backed dependency tests.
+Expose read-only configuration through `ResourceReader::context`. Keep write
+capabilities in the controller.
+
+## Consistency
+
+The check detects changes, including additions to a previously empty collection
+and mixed revisions observed during one evaluation. It does not lock resources.
+Before performing external work, revalidate authorization and any collection
+rules. Retained versions record individual resources rather than collection
+membership.
+
+See the [Rust API reference](https://docs.rs/setpoint-inputs).

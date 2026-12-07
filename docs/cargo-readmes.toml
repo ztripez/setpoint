@@ -1,0 +1,3 @@
+outcome = "retain"
+conclusion = "Each package documents its own setup, public entry points, expectations, and limits. The release documentation no longer depends on downstream application context. The generated examples remain usable across the supported Rust toolchains."
+evidence = ["README.md", "server/README.md", "daemon/README.md", "tools/cargo-setpoint/templates/README.md", "docs/examples.md"]

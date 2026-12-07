@@ -1,51 +1,46 @@
-# Setpoint content controllers
+# setpoint-content
 
-Add the library with `cargo add setpoint-content`. See the [Rust API reference](https://docs.rs/setpoint-content).
+Reconcile whether a recorded artifact is available and drive the provider-owned
+work that acquires it. Applications choose providers and decide when an available
+artifact is suitable to use.
 
-Optional artifact availability and acquisition lifecycle controllers. The package
-uses Setpoint stores, watches and reconciliation without depending on ARR, an HTTP
-server, a registry, media inspection or a downloader implementation.
+## Install
 
-Applications provide `LocationReader` implementations for availability and
-`AcquisitionAdapter` implementations for materialization and cleanup. Providers
-own their work resources. The acquisition controller records the provider's
-finalizer before work, releases previous ownership before changing providers, and
-keeps unresolved cleanup visible when a provider is unavailable. Published
-artifacts have independent lifetimes; readiness does not establish domain
-suitability or authorize replacement/deletion.
-
-ARR uses this implementation through its existing registration modules. Its
-persisted `arr/Artifact.v1alpha1` and `arr/Acquisition.v1alpha1` kinds are retained
-intentionally: moving Rust code must not create new resource collections in an
-existing database. There is one canonical contract, re-exported by ARR. A future
-namespace migration would need its own explicit storage migration.
-
-The controllers accept a stable history source with `with_event_source`; ARR
-supplies its original source names. `status` exposes the shared Ready-condition
-checkpoint writer so ARR and these controllers use identical atomic status/event
-semantics rather than maintaining copied implementations. It is a helper, not a
-second reconciler or event store.
-
-## Plain-text example
-
-From the Setpoint workspace:
+Use Rust 1.93 or later.
 
 ```sh
-cargo run -p setpoint-content --example plain_text
-cargo test -p setpoint-content --all-targets
+cargo add setpoint-content
 ```
 
-The example uses a temporary SQLite database and a text provider, with no media
-or network dependencies. It steps reconciliation explicitly to verify finalizer
-ordering, deliberately creates output before the request's Ready checkpoint,
-reopens SQLite, and confirms recovery reuses a single copy and artifact. Deleting
-the source and acquisition request leaves the artifact available. Temporary state
-is removed on completion. It demonstrates the provider interface, not a production
-filesystem copy service or distributed exactly-once execution.
+## Use
 
-Generic acquisition tests also cover provider switching, held/failed cleanup,
-missing providers, reopening, duplicate registration and stable event emission.
-ARR retains tests of its actual local, HTTP, SAB and Deluge implementations.
+- Implement `LocationReader` to inspect artifact locations. Register
+  `ArtifactController` against a store of `Artifact` resources.
+- Implement `AcquisitionAdapter` to acquire content through a provider and to
+  release the provider's work. Register `AcquisitionController` against a store
+  of `Acquisition` resources. Use `with_event_source` to assign a stable history
+  source when composing either controller.
 
-The package assumes Setpoint's single logical runtime per controller/store. It
-adds no distributed lease, cross-store transaction or implicit cleanup policy.
+Use the resource types' `ResourceSpec::KIND` constants when registering or
+querying them. Those values identify stored collections and must remain stable
+for existing databases.
+
+## Work and cleanup
+
+The acquisition controller records a finalizer before starting provider work and
+releases previous ownership before switching providers. If cleanup cannot
+complete, the finalizer and error remain visible. Artifacts have a lifetime
+independent of their acquisition request. Readiness reports availability. The
+application still authorizes use, replacement, or deletion.
+
+The controllers use one logical Setpoint runtime per store and controller. The
+`status` module lets applications use the same revision-checked status and
+event checkpointing.
+
+For a runnable provider example, use the plain-text demonstration from a
+[Setpoint source checkout](https://github.com/ztripez/setpoint/tree/main/extensions/content/examples).
+Run `cargo run -p setpoint-content --example plain_text` from the workspace
+root. It uses a temporary SQLite database and demonstrates recovery between
+content creation and the Ready checkpoint.
+
+See the [Rust API reference](https://docs.rs/setpoint-content).

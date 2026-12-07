@@ -1,9 +1,8 @@
-# WASM media labels
+# setpoint-wasm-labels
 
 This runnable consumer turns captured ffprobe container tags into a display label
 using a local WebAssembly component. Setpoint owns the durable request, generation,
 revision, retry schedule, and status. The component owns only the label policy.
-There are no kernel changes or OCI dependencies.
 
 The supplied policies produce `artist — title` and `title — artist` from the same
 tag snapshot. Missing, empty, or case-ambiguous artist/title tags fail visibly.
@@ -12,8 +11,8 @@ this consumer does not continuously inspect the original media file.
 
 ## Build and run
 
-Requires Rust 1.93 or later and native ffprobe (ffmpeg is useful for fixtures).
-Wasmtime 45.0.3 is the compatible host dependency selected for this toolchain.
+This example runs from a Setpoint source checkout. It requires Rust 1.93 or later
+and native `ffprobe`. Set `CARGO_TARGET_DIR` to an external build directory.
 
 From the repository root:
 
@@ -22,20 +21,22 @@ rustup target add wasm32-unknown-unknown
 scripts/build-wasm-components.sh
 cargo build --locked -p setpoint-wasm-labels
 
-# Select a media file containing artist and title container tags.
-target/debug/setpoint-wasm-labels /tmp/labels.sqlite add \
-  target/wasm-components/artist-first.wasm /path/to/song.flac
-# Save the printed request UUID, then start the controller.
-target/debug/setpoint-wasm-labels /tmp/labels.sqlite run
+demo_dir=$(mktemp -d)
+media_file=/path/to/song.flac
+request_id=$("$CARGO_TARGET_DIR/debug/setpoint-wasm-labels" "$demo_dir/labels.sqlite" add \
+  "$CARGO_TARGET_DIR/wasm-components/artist-first.wasm" "$media_file")
+printf 'Request %s in %s\n' "$request_id" "$demo_dir/labels.sqlite"
+"$CARGO_TARGET_DIR/debug/setpoint-wasm-labels" "$demo_dir/labels.sqlite" run
 ```
 
-From another terminal:
+With the controller running, open a second terminal, set `demo_dir` and
+`request_id` to the printed values, and run:
 
 ```sh
-target/debug/setpoint-wasm-labels /tmp/labels.sqlite show
-target/debug/setpoint-wasm-labels /tmp/labels.sqlite replace \
-  <request-uuid> target/wasm-components/title-first.wasm
-target/debug/setpoint-wasm-labels /tmp/labels.sqlite show
+"$CARGO_TARGET_DIR/debug/setpoint-wasm-labels" "$demo_dir/labels.sqlite" show
+"$CARGO_TARGET_DIR/debug/setpoint-wasm-labels" "$demo_dir/labels.sqlite" replace \
+  "$request_id" "$CARGO_TARGET_DIR/wasm-components/title-first.wasm"
+"$CARGO_TARGET_DIR/debug/setpoint-wasm-labels" "$demo_dir/labels.sqlite" show
 ```
 
 Replacement updates desired state with the selected path and exact SHA-256. The
@@ -54,10 +55,8 @@ file to recover, or explicitly use `replace` to select different content.
 `delete <request-uuid>` removes only the request. The consumer has no external
 cleanup obligations; media and component files are never deleted.
 
-Set `CARGO_TARGET_DIR` before both building and testing to put artifacts elsewhere.
-For example, `export CARGO_TARGET_DIR=/tmp/setpoint-build`; substitute that path for
-`target` in the commands above. The build script puts components in its
-`wasm-components/` directory and core guest builds in `guest/`.
+The build script writes the components to `$CARGO_TARGET_DIR/wasm-components`
+and keeps guest build files in `$CARGO_TARGET_DIR/guest`.
 
 ## Extension boundary
 

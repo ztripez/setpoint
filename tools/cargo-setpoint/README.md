@@ -1,12 +1,9 @@
-# Setpoint module toolchain
+# cargo-setpoint
 
 `cargo-setpoint` scaffolds, builds, verifies, runs, and tests independent Rust WASM
 modules for Setpoint consumers. The supported interface is the current pure
 `transform` world: input bytes → output bytes or a guest diagnostic. The consumer
 owns the byte format and validation. The module cannot import host services.
-
-The tool and its bundle format live above Setpoint's kernel. There is no registry,
-OCI transport, installation controller, or arbitrary controller-loading API.
 
 ## Install
 
@@ -18,8 +15,8 @@ cargo setpoint doctor
 
 For development without installation, use
 `cargo run --locked -p cargo-setpoint -- <command>` from the repository instead.
-The tool requires Rust 1.93 or later. `doctor` checks the active Cargo/Rust versions
-and the installed guest target without changing the toolchain.
+Use Rust 1.93 or later. `doctor` reports the active toolchain and whether the
+WebAssembly target is installed.
 
 ## Create and exercise a module
 
@@ -142,30 +139,13 @@ replaced atomically only after successful execution. `test` compares exact bytes
 and exits unsuccessfully on mismatch or execution failure. Both commands verify the
 bundle and recheck the component digest when executing it.
 
-They use the same [host limits](../../consumers/wasm-labels/README.md#execution-limits)
+They use the same [host limits](https://docs.rs/setpoint-wasm)
 as the application: no imports, 64 KiB payloads, bounded memory and fuel. Neither
 command persists resources or chooses a consumer's JSON schema.
 
-## Repository integration and checks
-
-`scripts/build-wasm-components.sh` builds the media policies through this tool and
-copies their component bytes to the demo filenames used by the consumer tests.
-The previous standalone component-encoding example has been replaced by this path.
-
-```sh
-scripts/build-wasm-components.sh
-cargo test --locked -p cargo-setpoint -p setpoint-wasm -p setpoint-wasm-labels
-```
-
-Toolchain tests scaffold outside this workspace, check generated formatting/lints
-and native tests, build a custom-named library, select a feature variant, execute
-fixtures, detect corruption, reject unsafe manifest paths, and prove failed builds
-do not publish stale output. CI also runs the complete workspace checks.
-
-
 ## Serve modules
 
-The optional [REST/SSE daemon](../../daemon/README.md) accepts these bundles through
+The optional [`setpoint-daemon`](https://github.com/ztripez/setpoint/tree/main/daemon) accepts these bundles through
 `--module alias=/absolute/bundle/path`. The CLI and daemon share the canonical
 `setpoint-module` descriptor and verifier. The daemon admits digest-pinned desired
 invocations and persists their observations; the build tool remains independent of
