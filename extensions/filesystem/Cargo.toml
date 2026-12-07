@@ -1,12 +1,16 @@
 [package]
 name = "setpoint-filesystem"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
 description = "Filesystem evidence and explicitly owned staging for Setpoint applications"
-publish = false
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+publish = ["crates-io"]
 
 [dependencies]
-setpoint = { path = "../.." }
+setpoint = { path = "../..", version = "0.1.0" }
 serde = { version = "1", features = ["derive"] }
 schemars = "1"
 thiserror = "2"

@@ -1,5 +1,7 @@
 # setpoint-selection
 
+Add the library with `cargo add setpoint-selection`. See the [Rust API reference](https://docs.rs/setpoint-selection).
+
 Independent candidate opinions for Setpoint. This optional package owns
 `Candidate`, `Ranking`, eligibility results, ranked explanations, and the
 `RankingController`. It uses `setpoint-inputs` for authoritative dependency

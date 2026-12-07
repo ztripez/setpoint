@@ -1,5 +1,7 @@
 # setpoint-publication
 
+Add the library with `cargo add setpoint-publication`. See the [Rust API reference](https://docs.rs/setpoint-publication).
+
 A non-replacing publication controller over an application's existing resource
 spec and durable work journal. This optional package uses Setpoint stores and
 the byte operations in `setpoint-filesystem`; it has no media types or provider

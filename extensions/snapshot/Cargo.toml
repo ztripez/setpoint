@@ -1,17 +1,21 @@
 [package]
 name = "setpoint-snapshot"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
 description = "Refresh reconciliation for application-owned external snapshots"
-publish = false
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+publish = ["crates-io"]
 
 [dependencies]
-setpoint = { path = "../.." }
-setpoint-content = { path = "../content" }
+setpoint = { path = "../..", version = "0.1.0" }
+setpoint-content = { path = "../content", version = "0.1.0" }
 chrono = "0.4"
 
 [dev-dependencies]
-setpoint = { path = "../..", features = ["sqlite"] }
+setpoint = { path = "../..", version = "0.1.0", features = ["sqlite"] }
 tempfile = "3"
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }

@@ -61,6 +61,7 @@ impl From<Error> for ApiError {
     }
 }
 
+#[cfg(feature = "mcp")]
 impl From<ApiError> for rmcp::ErrorData {
     fn from(error: ApiError) -> Self {
         let data = Some(serde_json::json!({"code": error.code}));

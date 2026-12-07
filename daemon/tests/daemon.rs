@@ -1,4 +1,6 @@
 //! Real TCP, SQLite, component execution, and restart contracts.
+
+#![cfg(feature = "sqlite")]
 use anyhow::{Context, Result};
 use futures::StreamExt;
 use reqwest::Client;

@@ -1,5 +1,7 @@
 # setpoint-filesystem
 
+Add the library with `cargo add setpoint-filesystem`. See the [Rust API reference](https://docs.rs/setpoint-filesystem).
+
 Filesystem evidence and mechanics for Setpoint applications. This optional package
 has no media types, inspection tools, downloader clients, registry or controller
 runtime. Applications own authorization, finalizers and durable work journals.

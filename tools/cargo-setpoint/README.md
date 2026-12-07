@@ -10,10 +10,8 @@ OCI transport, installation controller, or arbitrary controller-loading API.
 
 ## Install
 
-From the Setpoint repository:
-
 ```sh
-cargo install --locked --path tools/cargo-setpoint
+cargo install --locked cargo-setpoint
 rustup target add wasm32-unknown-unknown
 cargo setpoint doctor
 ```

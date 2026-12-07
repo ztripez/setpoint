@@ -1,21 +1,25 @@
 [package]
 name = "setpoint-selection"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
 description = "Independent candidate ranking controllers for Setpoint"
-publish = false
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+publish = ["crates-io"]
 
 [dependencies]
-setpoint = { path = "../..", features = ["schema"] }
-setpoint-inputs = { path = "../inputs" }
-setpoint-content = { path = "../content" }
+setpoint = { path = "../..", version = "0.1.0", features = ["schema"] }
+setpoint-inputs = { path = "../inputs", version = "0.1.0" }
+setpoint-content = { path = "../content", version = "0.1.0" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 schemars = "1"
 chrono = { version = "0.4", features = ["serde"] }
 
 [dev-dependencies]
-setpoint-server = { path = "../../server" }
+setpoint-server = { path = "../../server", version = "0.1.0" }
 anyhow = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 

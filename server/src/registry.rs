@@ -8,13 +8,13 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use setpoint::{Mutation, ResourceId, ResourceSpec, Store, async_trait};
-use std::{
-    any::Any,
-    collections::{BTreeMap, BTreeSet},
-    sync::Arc,
-};
+#[cfg(feature = "mcp")]
+use std::collections::BTreeSet;
+use std::{any::Any, collections::BTreeMap, sync::Arc};
 
-use crate::{operations::RegisteredOperation, prompts::RegisteredPrompt};
+use crate::operations::RegisteredOperation;
+#[cfg(feature = "mcp")]
+use crate::prompts::RegisteredPrompt;
 
 /// Registration, admission, storage, and host execution failures.
 #[derive(Debug, thiserror::Error)]
@@ -197,7 +197,9 @@ impl<S: ResourceSpec + JsonSchema, T: Store<S>> ResourceAccess for Entry<S, T> {
 pub struct Registry {
     entries: BTreeMap<&'static str, Arc<dyn ResourceAccess>>,
     pub(super) operations: Vec<RegisteredOperation>,
+    #[cfg(feature = "mcp")]
     pub(super) mcp_resources: BTreeSet<&'static str>,
+    #[cfg(feature = "mcp")]
     pub(super) prompts: BTreeMap<String, RegisteredPrompt>,
 }
 impl Registry {
@@ -234,6 +236,7 @@ impl Registry {
     /// The resource is read through the same authoritative access as REST.
     /// # Errors
     /// Returns an error if the kind has not been registered.
+    #[cfg(feature = "mcp")]
     pub fn expose_mcp_resources(&mut self, kind: &str) -> Result<(), Error> {
         let kind = self.resource(kind)?.kind().kind;
         self.mcp_resources.insert(kind);

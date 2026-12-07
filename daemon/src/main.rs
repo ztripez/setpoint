@@ -12,18 +12,25 @@ use tokio::net::TcpListener;
 #[derive(Parser)]
 #[command(
     version,
-    about = "Serve durable Setpoint module invocations over loopback REST/SSE"
+    about = "Serve durable Setpoint module invocations over loopback HTTP"
 )]
 struct Args {
     /// Dedicated SQLite database; its parent directory must exist.
-    #[arg(
-        long,
-        required_unless_present = "postgres",
-        conflicts_with = "postgres"
+    #[cfg(feature = "sqlite")]
+    #[cfg_attr(
+        feature = "postgres",
+        arg(
+            long,
+            required_unless_present = "postgres",
+            conflicts_with = "postgres"
+        )
     )]
+    #[cfg_attr(not(feature = "postgres"), arg(long, required = true))]
     database: Option<PathBuf>,
     /// Private file containing the `PostgreSQL` connection URL.
-    #[arg(long)]
+    #[cfg(feature = "postgres")]
+    #[cfg_attr(feature = "sqlite", arg(long))]
+    #[cfg_attr(not(feature = "sqlite"), arg(long, required = true))]
     postgres: Option<PathBuf>,
     /// Loopback HTTP listener. Port zero requests an available port.
     #[arg(long, default_value = "127.0.0.1:3080")]
@@ -49,7 +56,7 @@ fn module(value: &str) -> Result<(String, PathBuf), String> {
 }
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    let args = Args::parse();
+    let mut args = Args::parse();
     ensure!(
         args.listen.ip().is_loopback(),
         "daemon requires a loopback listener"
@@ -65,19 +72,8 @@ async fn main() -> anyhow::Result<()> {
         .with_env_filter(filter)
         .with_writer(std::io::stderr)
         .init();
-    let daemon = if let Some(path) = args.postgres {
-        let url = tokio::fs::read_to_string(path)
-            .await
-            .context("read PostgreSQL URL file")?;
-        Daemon::open_postgres(url.trim(), args.modules).await
-    } else {
-        Daemon::open(
-            args.database.context("missing SQLite database path")?,
-            args.modules,
-        )
-        .await
-    }
-    .context("open daemon")?;
+    let modules = std::mem::take(&mut args.modules);
+    let daemon = open_daemon(&args, modules).await?;
     let listener = TcpListener::bind(args.listen).await?;
     println!("http://{}", listener.local_addr()?);
     let shutdown = CancellationToken::new();
@@ -96,6 +92,23 @@ async fn main() -> anyhow::Result<()> {
         result = signal() => { result?; shutdown.cancel(); running.await?; },
     }
     Ok(())
+}
+
+async fn open_daemon(args: &Args, modules: Vec<(String, PathBuf)>) -> anyhow::Result<Daemon> {
+    #[cfg(feature = "postgres")]
+    if let Some(path) = &args.postgres {
+        let url = tokio::fs::read_to_string(path)
+            .await
+            .context("read PostgreSQL URL file")?;
+        return Daemon::open_postgres(url.trim(), modules)
+            .await
+            .context("open daemon");
+    }
+    #[cfg(feature = "sqlite")]
+    if let Some(path) = &args.database {
+        return Daemon::open(path, modules).await.context("open daemon");
+    }
+    anyhow::bail!("missing daemon database configuration")
 }
 async fn signal() -> std::io::Result<()> {
     #[cfg(unix)]

@@ -4,13 +4,13 @@ use anyhow::Result;
 use axum::{
     Router,
     body::Body,
-    http::{HeaderValue, Request, StatusCode},
+    http::{HeaderValue, Method, Request, StatusCode},
     response::Response,
     routing::get,
 };
 use http_body_util::BodyExt;
 use setpoint::CancellationToken;
-use setpoint_server::{Options, Registry, router};
+use setpoint_server::{NoArguments, Operation, Options, Registry, router};
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
@@ -69,6 +69,40 @@ async fn call(
         request = request.header(*name, *value);
     }
     Ok(app.clone().oneshot(request.body(Body::empty())?).await?)
+}
+
+#[tokio::test]
+async fn registered_operations_are_available_on_rest() -> Result<()> {
+    let mut registry = Registry::default();
+    registry.register_operation(
+        Operation {
+            method: Method::GET,
+            path: "/catalog",
+            tool: "catalog",
+            description: "List entries in the catalog.",
+        },
+        |_: NoArguments| async { Ok(["sample"]) },
+    )?;
+    let app = router(
+        registry,
+        "127.0.0.1:3080".parse()?,
+        Options::default(),
+        CancellationToken::new(),
+    )
+    .await?;
+    let host = [("host", "127.0.0.1:3080")];
+    let response = call(&app, "GET", "/api/v1/catalog", &host).await?;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.into_body().collect().await?.to_bytes(),
+        r#"["sample"]"#
+    );
+    #[cfg(not(feature = "mcp"))]
+    assert_eq!(
+        call(&app, "POST", "/mcp", &host).await?.status(),
+        StatusCode::NOT_FOUND
+    );
+    Ok(())
 }
 
 #[tokio::test]

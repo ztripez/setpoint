@@ -3,24 +3,33 @@
 // @locus depends: setpoint.server
 // @locus depends: setpoint.wasm
 
-//! Optional loopback REST/SSE hosting over Setpoint stores and bounded WASM calls.
+//! Loopback REST and SSE hosting over Setpoint stores and bounded WASM calls.
 //!
 //! HTTP mutations change desired specs or request deletion. Stores and controllers
 //! retain ownership of revisions, observations, finalizers, scheduling, and history.
+//! Enable `sqlite` (default), `postgres`, or both. The optional `mcp` feature
+//! exposes the same registry through the server's MCP adapter.
+#[cfg(not(any(feature = "sqlite", feature = "postgres")))]
+compile_error!("setpoint-daemon requires at least one of the sqlite or postgres features");
+
 mod invocation;
 use axum::http::Method;
 pub use invocation::{Invocation, InvocationStatus, ModuleInfo, Modules};
-use setpoint::{
-    CancellationToken, Controller, PostgresDatabase, PostgresOwnership, ResourceSpec, Runtime,
-    SqliteStore, Store,
-};
+#[cfg(feature = "mcp")]
+use setpoint::ResourceSpec;
+#[cfg(feature = "sqlite")]
+use setpoint::SqliteStore;
+use setpoint::{CancellationToken, Controller, Runtime, Store};
+#[cfg(feature = "postgres")]
+use setpoint::{PostgresDatabase, PostgresOwnership};
 use setpoint_server::{NoArguments, Operation, Options, Registry};
 use setpoint_wasm::Host;
+#[cfg(feature = "sqlite")]
 use std::{
     fs::{File, OpenOptions},
-    path::{Path, PathBuf},
-    sync::Arc,
+    path::Path,
 };
+use std::{path::PathBuf, sync::Arc};
 use tokio::net::TcpListener;
 
 /// Startup, runtime, or serving failure. A peer failure stops the whole daemon.
@@ -62,7 +71,9 @@ pub struct Daemon {
     _ownership: Ownership,
 }
 enum Ownership {
+    #[cfg(feature = "sqlite")]
     Sqlite { _lock: File },
+    #[cfg(feature = "postgres")]
     Postgres { _lock: PostgresOwnership },
 }
 
@@ -73,6 +84,7 @@ impl Daemon {
     /// HTTP callers cannot load arbitrary filesystem paths or install modules.
     /// # Errors
     /// Returns ownership conflicts, invalid modules, database, filesystem, or host errors.
+    #[cfg(feature = "sqlite")]
     pub async fn open(
         database: impl AsRef<Path>,
         entries: impl IntoIterator<Item = (String, PathBuf)>,
@@ -86,6 +98,7 @@ impl Daemon {
     /// Open an invocation runtime using the configured `PostgreSQL` database.
     /// # Errors
     /// Returns ownership, database, module, or host initialization errors.
+    #[cfg(feature = "postgres")]
     pub async fn open_postgres(
         url: &str,
         entries: impl IntoIterator<Item = (String, PathBuf)>,
@@ -114,6 +127,7 @@ impl Daemon {
                 Ok(spec)
             },
         )?;
+        #[cfg(feature = "mcp")]
         registry.expose_mcp_resources(Invocation::KIND)?;
         register_module_catalog(&mut registry, modules.infos())?;
         let mut runtime = Runtime::new();
@@ -167,9 +181,10 @@ fn register_module_catalog(
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mcp"))]
 mod catalog_tests;
 
+#[cfg(feature = "sqlite")]
 fn lock_database(path: &Path) -> Result<(PathBuf, File), Error> {
     let database = OpenOptions::new()
         .create(true)

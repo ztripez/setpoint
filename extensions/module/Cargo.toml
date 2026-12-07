@@ -1,8 +1,13 @@
 [package]
 name = "setpoint-module"
-version = "0.1.0"
-edition = "2024"
-publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Manifest and validation for pinned Setpoint WebAssembly module bundles"
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+publish = ["crates-io"]
 
 [dependencies]
 semver = { version = "1", features = ["serde"] }
@@ -10,7 +15,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 thiserror = "2"
-setpoint-wasm = { path = "../wasm" }
+setpoint-wasm = { path = "../wasm", version = "0.1.0" }
 tokio = { version = "1", features = ["rt"] }
 
 [lints]

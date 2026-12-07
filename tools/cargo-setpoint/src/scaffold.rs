@@ -61,7 +61,7 @@ pub fn create(directory: &Path, name: Option<&str>, offline: bool) -> anyhow::Re
         std::fs::create_dir(directory.join(subdir))?;
     }
     for (path, contents) in [
-        ("Cargo.toml", include_str!("../templates/Cargo.toml").replace("MODULE_NAME", name)),
+        ("Cargo.toml", include_str!("../templates/Cargo.toml.in").replace("MODULE_NAME", name)),
         ("README.md", include_str!("../templates/README.md").replace("MODULE_NAME", name)),
         ("src/lib.rs", include_str!("../templates/lib.rs").into()),
         ("wit/transform.wit", setpoint_wasm::TRANSFORM_WIT.into()),

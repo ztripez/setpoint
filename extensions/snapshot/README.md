@@ -1,5 +1,7 @@
 # setpoint-snapshot
 
+Add the library with `cargo add setpoint-snapshot`. See the [Rust API reference](https://docs.rs/setpoint-snapshot).
+
 Optional reconciliation support for refreshable external snapshots. Applications
 own their resource specs, payloads, status schemas, provider clients and error
 classification. Setpoint's existing runtime remains responsible for scheduling.

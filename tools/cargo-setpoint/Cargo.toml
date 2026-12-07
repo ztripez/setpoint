@@ -1,10 +1,13 @@
 [package]
 name = "cargo-setpoint"
-version = "0.1.0"
-edition = "2024"
-rust-version = "1.93"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
 description = "Scaffold, build, verify, and test Setpoint WASM modules"
-publish = false
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+publish = ["crates-io"]
 
 [dependencies]
 anyhow = "1"
@@ -12,8 +15,8 @@ cargo_metadata = "0.20"
 clap = { version = "4", features = ["derive"] }
 semver = { version = "1", features = ["serde"] }
 serde_json = "1"
-setpoint-module = { path = "../../extensions/module" }
-setpoint-wasm = { path = "../../extensions/wasm" }
+setpoint-module = { path = "../../extensions/module", version = "0.1.0" }
+setpoint-wasm = { path = "../../extensions/wasm", version = "0.1.0" }
 sha2 = "0.10"
 tempfile = "3"
 tokio = { version = "1", features = ["rt-multi-thread"] }

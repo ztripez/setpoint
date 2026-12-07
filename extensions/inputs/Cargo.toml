@@ -1,12 +1,16 @@
 [package]
 name = "setpoint-inputs"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
 description = "Revision-tracked read-only inputs for Setpoint controllers"
-publish = false
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+publish = ["crates-io"]
 
 [dependencies]
-setpoint = { path = "../..", features = ["schema"] }
+setpoint = { path = "../..", version = "0.1.0", features = ["schema"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 schemars = "1"

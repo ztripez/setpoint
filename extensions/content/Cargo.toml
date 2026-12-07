@@ -1,19 +1,23 @@
 [package]
 name = "setpoint-content"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
 description = "Optional artifact and acquisition controllers for Setpoint"
-publish = false
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+publish = ["crates-io"]
 
 [dependencies]
-setpoint = { path = "../..", features = ["schema"] }
+setpoint = { path = "../..", version = "0.1.0", features = ["schema"] }
 chrono = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 schemars = "1.2.2"
 
 [dev-dependencies]
-setpoint = { path = "../..", features = ["sqlite", "schema"] }
+setpoint = { path = "../..", version = "0.1.0", features = ["sqlite", "schema"] }
 anyhow = "1"
 tempfile = "3"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "fs"] }

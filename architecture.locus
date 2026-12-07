@@ -27,7 +27,7 @@
 # @locus boundary: kernel
 
 # @locus component: setpoint.server
-# @locus responsibility: Adapts registered stores and host operations to REST, SSE, and MCP and coordinates serving and shutdown with an application runtime.
+# @locus responsibility: Adapts registered stores and host operations to REST, SSE, and optional MCP and coordinates serving and shutdown with an application runtime.
 # @locus depends: setpoint.api
 # @locus depends: setpoint.inputs
 # @locus boundary: transport

@@ -1,5 +1,7 @@
 //! Built-in MCP uses the same admission, stores, browser policy, and shutdown as REST.
 
+#![cfg(feature = "mcp")]
+
 use anyhow::{Context, Result, ensure};
 use axum::{
     Router,

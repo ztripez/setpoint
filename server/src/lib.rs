@@ -1,17 +1,20 @@
 // @locus component: setpoint.server
 
-//! Shared REST/SSE hosting over canonical Setpoint resources.
+//! Shared REST and SSE hosting over canonical Setpoint resources.
 //!
 //! Applications supply stores, descriptions, admission policies, and controllers.
-//! This crate owns HTTP behavior and optional frontend serving, independently of
-//! application domains, database selection, and WASM execution.
+//! Enable the `mcp` feature to add MCP over Streamable HTTP to the same
+//! registry, REST API, SSE, and frontend serving.
 mod error;
 mod events;
 mod history;
 mod http;
+#[cfg(feature = "mcp")]
 mod mcp;
+#[cfg(feature = "mcp")]
 mod mcp_resources;
 mod operations;
+#[cfg(feature = "mcp")]
 mod prompts;
 mod registry;
 mod security;
@@ -20,6 +23,7 @@ mod serve;
 use axum::{Json, Router, extract::DefaultBodyLimit, middleware, routing::get};
 pub use operations::{NoArguments, Operation};
 pub use registry::{Admission, Error, Kind, Registry, ResourceAccess, decode};
+#[cfg(feature = "mcp")]
 use rmcp::transport::streamable_http_server::{
     StreamableHttpServerConfig, StreamableHttpService, session::never::NeverSessionManager,
 };
@@ -56,8 +60,9 @@ pub struct Options {
 /// Build the shared API and optional static frontend over registered stores.
 ///
 /// Unknown `/api` routes always return JSON errors, including when SPA fallback
-/// is enabled. `/mcp` exposes the same registered stores over Streamable HTTP.
-/// SSE and MCP requests close on `shutdown`. Callers own controller startup and
+/// is enabled. With the `mcp` feature, `/mcp` exposes the same registered stores
+/// over Streamable HTTP. SSE and MCP requests close on `shutdown`.
+/// Callers own controller startup and
 /// must apply the same shutdown token to their serving lifecycle.
 /// # Panics
 /// Axum rejects extension routes that overlap the built-in API paths.
@@ -72,18 +77,21 @@ pub async fn router(
 ) -> Result<Router, Error> {
     let policy =
         security::Policy::new(address, options.development_origin, options.allow_any_host)?;
-    let handler = mcp::McpHandler::new(registry.clone(), shutdown.child_token())?;
-    let mcp = StreamableHttpService::new(
-        move || Ok(handler.clone()),
-        NeverSessionManager::default().into(),
-        StreamableHttpServerConfig::default()
-            .with_legacy_session_mode(false)
-            .with_json_response(true)
-            .with_cancellation_token(shutdown.child_token())
-            .with_max_request_body_bytes(MAX_REQUEST_BYTES)
-            // The outer Setpoint policy validates Host and Origin for every route.
-            .disable_allowed_hosts(),
-    );
+    #[cfg(feature = "mcp")]
+    let mcp = {
+        let handler = mcp::McpHandler::new(registry.clone(), shutdown.child_token())?;
+        StreamableHttpService::new(
+            move || Ok(handler.clone()),
+            NeverSessionManager::default().into(),
+            StreamableHttpServerConfig::default()
+                .with_legacy_session_mode(false)
+                .with_json_response(true)
+                .with_cancellation_token(shutdown.child_token())
+                .with_max_request_body_bytes(MAX_REQUEST_BYTES)
+                // The outer Setpoint policy validates Host and Origin for every route.
+                .disable_allowed_hosts(),
+        )
+    };
     let mut shared = http::routes();
     for operation in &registry.operations {
         shared = shared.route(operation.binding.path, operation.rest.clone());
@@ -98,13 +106,14 @@ pub async fn router(
                 .merge(options.api_routes),
         )
         .fallback(http::not_found);
-    let mut routes = Router::new()
-        .nest("/api", api)
-        .route_service("/mcp", mcp)
-        .route(
-            "/healthz",
-            get(|| async { Json(serde_json::json!({"status":"ok"})) }),
-        );
+    let mut routes = Router::new().nest("/api", api).route(
+        "/healthz",
+        get(|| async { Json(serde_json::json!({"status":"ok"})) }),
+    );
+    #[cfg(feature = "mcp")]
+    {
+        routes = routes.route_service("/mcp", mcp);
+    }
     if let Some(directory) = options.ui_directory {
         let directory = tokio::fs::canonicalize(directory).await?;
         let index = directory.join("index.html");

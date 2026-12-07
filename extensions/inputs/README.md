@@ -1,5 +1,7 @@
 # setpoint-inputs
 
+Add the library with `cargo add setpoint-inputs`. See the [Rust API reference](https://docs.rs/setpoint-inputs).
+
 Revision-tracked reads over a host's existing authoritative Setpoint stores.
 The package owns `InputVersion`, `ResourceReader`, and `Inputs`; it does not
 open stores, register resources, run controllers, or depend on an HTTP server.

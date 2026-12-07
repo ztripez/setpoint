@@ -1,5 +1,7 @@
 # setpoint-git
 
+Install the CLI with `cargo install --locked setpoint-git`. For library use, run `cargo add setpoint-git`. See the [Rust API reference](https://docs.rs/setpoint-git).
+
 Declare a `setpoint/GitOutput.v1alpha1` resource to publish a content-addressed
 manifest to an existing Git branch. One controller owns one configured branch.
 It uses the installed Git CLI and the host's Git credentials.

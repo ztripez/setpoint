@@ -2,7 +2,7 @@
 
 Setpoint is an embeddable Rust control plane for desired state, observed state, and continuous reconciliation. Applications define typed resources and controllers; Setpoint provides lifecycle, storage, scheduling, and notifications.
 
-This is the 0.1 MVP implementation of the [original design draft](docs/design-draft.md). It has no Kubernetes dependency. It is one crate with separate modules and an optional `sqlite` feature. Publishing is disabled pending a release and license decision.
+Setpoint 0.1 requires Rust 1.93 or later. The kernel runs in a Tokio application and has no Kubernetes dependency. See the [API reference](https://docs.rs/setpoint) and the [changelog](CHANGELOG.md).
 
 ## Architecture map
 
@@ -39,6 +39,18 @@ locus context setpoint.runtime --work onboard --brief
 locus check --complete onboard --feedback docs/locus-onboarding.toml
 ```
 
+## Cargo features
+
+| Feature | Enables |
+| --- | --- |
+| Default | The typed model, runtime, and `MemoryStore` |
+| `sqlite` | `SqliteStore` with bundled SQLite |
+| `postgres` | `PostgresDatabase`, `PostgresStore`, and session ownership |
+| `schema` | `schemars::JsonSchema` for `ResourceRef` |
+| `sqlite,postgres` | Both durable backends and the offline `setpoint-migrate` command |
+
+Features are additive. HTTP and WASM are available in separate crates.
+
 ## Database backends
 
 Setpoint hosts can use SQLite or `PostgreSQL` for durable resource state, history, and
@@ -49,7 +61,7 @@ retry schedules. See the [database setup and migration guide](docs/database-back
 - Typed specs and status payloads, UUID identities, conditions, and structured events.
 - Independent spec/status mutations with optimistic revision checks.
 - Explicit finalizers, deletion intent, and physical deletion after cleanup.
-- Memory storage and durable SQLite storage with the same resource transition rules.
+- Memory, SQLite, and `PostgreSQL` storage with shared resource transition rules.
 - Bounded watches with explicit resync after lag; cross-connection SQLite notifications.
 - Named controllers, dependency watches, a deduplicated queue, and bounded concurrency.
 - Immediate and delayed requeue, configurable error policy, and exponential backoff.
@@ -60,15 +72,17 @@ retry schedules. See the [database setup and migration guide](docs/database-back
 
 ```toml
 [dependencies]
-setpoint = { path = "/path/to/setpoint", features = ["sqlite"] }
+setpoint = "0.1"
 serde = { version = "1", features = ["derive"] }
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
 ```
+
+Save this as `src/main.rs` and run `cargo run`. The process prints `observed 42` after the controller records the current desired value.
 
 The status envelope supplies `observed_generation` and `conditions`; `ResourceSpec::Status` is the application's typed payload inside `status.data`.
 
-```rust,no_run
-use std::sync::Arc;
+```rust
+use std::{sync::Arc, time::Duration};
 use serde::{Deserialize, Serialize};
 use setpoint::{
     async_trait, Action, CancellationToken, Controller, MemoryStore, Mutation,
@@ -83,7 +97,7 @@ impl ResourceSpec for Setting {
     type Status = u32;
 }
 
-struct Observe;
+struct Observe(CancellationToken);
 
 #[async_trait]
 impl Reconciler<Setting> for Observe {
@@ -101,6 +115,7 @@ impl Reconciler<Setting> for Observe {
             resource.metadata.revision,
             Mutation::Status(resource.status),
         ).await?;
+        self.0.cancel();
         Ok(Action::AwaitChange)
     }
 }
@@ -108,17 +123,20 @@ impl Reconciler<Setting> for Observe {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let store = Arc::new(MemoryStore::<Setting>::new()?);
-    store.create(Setting { value: 42 }, None).await?;
-    let mut runtime = Runtime::new();
-    runtime.register(Controller::new("observe", store, Observe))?;
+    let initial = store.create(Setting { value: 42 }, None).await?;
     let shutdown = CancellationToken::new();
-    // Keep a clone in the application's shutdown handler and call cancel().
-    runtime.run(shutdown).await?;
+    let mut runtime = Runtime::new();
+    runtime.register(Controller::new("observe", store.clone(), Observe(shutdown.clone())))?;
+    tokio::time::timeout(Duration::from_secs(5), runtime.run(shutdown)).await??;
+    let observed = store.get(initial.metadata.uid).await?.ok_or("missing setting")?;
+    assert_eq!(observed.status.observed_generation, observed.metadata.generation);
+    assert_eq!(observed.status.data, 42);
+    println!("observed {}", observed.status.data);
     Ok(())
 }
 ```
 
-Use `SqliteStore::<Setting>::open(path).await?` in place of `MemoryStore::new()` for durability. Each kind has its own typed handle; multiple kinds can share a database. Stable kind names and compatible payload schemas are the application's responsibility.
+For a long-running application, keep the shutdown token in the host and cancel it when the application stops. For durability, enable `sqlite` and use `SqliteStore::<Setting>::open(path).await?` in place of `MemoryStore::new()`. Each kind has its own typed handle; multiple kinds can share a database. Stable kind names and compatible payload schemas are the application's responsibility.
 
 The optional `schema` feature implements `schemars::JsonSchema` for `ResourceRef`,
 so application specs containing references can derive their own JSON Schemas.
@@ -251,7 +269,7 @@ The separate [ARR project](docs/arr-project.md) uses a sibling repository and a 
 [`cargo-setpoint`](tools/cargo-setpoint/README.md) creates independent Rust modules,
 builds validated WASM component bundles, and runs byte-fixture tests. It supplies
 `new`, `doctor`, `build`, `verify`, `run`, and `test` commands. Install it with
-`cargo install --locked --path tools/cargo-setpoint`, or use
+`cargo install --locked cargo-setpoint`, or use
 `cargo run --locked -p cargo-setpoint -- <command>` during development.
 
 ## Optional reusable packages
@@ -283,9 +301,9 @@ cargo run --locked -p setpoint-daemon -- \
 The [daemon guide](daemon/README.md) includes a complete scaffold/build/run example,
 API requests, revision handling, SSE resynchronization, and restart behavior.
 The shared [`setpoint-server` library](server/README.md) exposes existing typed
-application stores, async admission, optional frontend hosting, and a built-in
+application stores, async admission, optional frontend hosting, and an optional
 [`/mcp` endpoint](server/README.md#mcp-endpoint) for discovery, resource CRUD, and
-history. MCP tools and REST share the same registered stores and admission rules.
+history. Enable the daemon's `mcp` feature to expose the endpoint. MCP tools and REST share the same registered stores and admission rules.
 The kernel remains independent of HTTP, MCP, and WASM.
 
 ## WASM extension consumer
@@ -303,6 +321,8 @@ Future extension distribution is tracked in the [package-layer direction](docs/p
 
 ## Development and evidence
 
+See the [Cargo release process](docs/cargo-release.md) for package order and consumer checks.
+
 Workspace consumer tests require `ffmpeg` and `ffprobe` on PATH; core-only tests do not.
 
 ```sh
@@ -319,3 +339,7 @@ RUSTDOCFLAGS='-D warnings' cargo doc --locked --workspace --all-features --no-de
 Tests exercise the shared store contract, competing status writers, finalizer races, silent notifications, watch lag, cross-connection notifications, deadlines, backoff, dependency wakeups, and shutdown. SQLite tests abort callers during writes and inject a rejected update. A process test kills active reconciliations at finalizer, external-write, and cleanup boundaries, then verifies recovery against the latest intent. The `FileReplica` suite also exercises partial writes and unlink-before-checkpoint windows. See the [reliability evidence](docs/reliability.md) for the reproduced failures and coverage limits. This is not exhaustive power-loss testing or distributed-controller validation.
 
 See [implementation decisions and upstream references](docs/implementation.md). SQLite uses a dedicated database, WAL, FULL synchronous commits, and foreign-key cleanup. All database operations run off async worker threads. List/event queries are currently unpaginated, events have no automatic retention, and application payload migrations remain application-owned. The optional daemon supplies a local HTTP service and process ownership lock. No distributed locks, leases, leader election, or metrics exporter are included.
+
+## License
+
+Setpoint is available under either the [MIT license](LICENSE-MIT) or the [Apache License 2.0](LICENSE-APACHE).

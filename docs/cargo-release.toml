@@ -1,0 +1,3 @@
+outcome = "retain"
+conclusion = "Cargo features select existing adapters without changing ownership. The kernel provides the reconciliation and store API, the server owns REST/SSE and optional MCP, and the daemon selects an enabled durable backend at startup."
+evidence = ["Cargo.toml", "server/Cargo.toml", "server/tests/hosts.rs", "server/tests/mcp.rs", "daemon/Cargo.toml", "docs/cargo-release.md"]

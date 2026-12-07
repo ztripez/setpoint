@@ -1,19 +1,23 @@
 [package]
 name = "setpoint-publication"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
 description = "Authorized non-replacing publication lifecycle for Setpoint"
-publish = false
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+publish = ["crates-io"]
 
 [dependencies]
-setpoint = { path = "../.." }
-setpoint-filesystem = { path = "../filesystem" }
+setpoint = { path = "../..", version = "0.1.0" }
+setpoint-filesystem = { path = "../filesystem", version = "0.1.0" }
 tokio = { version = "1", features = ["fs", "rt"] }
 
 [dev-dependencies]
 thiserror = "2"
-setpoint = { path = "../..", features = ["sqlite"] }
-setpoint-content = { path = "../content" }
+setpoint = { path = "../..", version = "0.1.0", features = ["sqlite"] }
+setpoint-content = { path = "../content", version = "0.1.0" }
 serde = { version = "1", features = ["derive"] }
 anyhow = "1"
 tempfile = "3"

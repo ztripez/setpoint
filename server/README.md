@@ -6,6 +6,19 @@ hosting, and coordinated HTTP/runtime shutdown. ARR and `setpoint-daemon` both u
 this implementation. It has no WASM dependency and does not choose an application's
 database location or resource kinds. The Setpoint kernel stays independent of HTTP.
 
+## Installation
+
+```toml
+[dependencies]
+setpoint-server = "0.1"
+# For MCP, use setpoint-server = { version = "0.1", features = ["mcp"] }
+```
+
+The default build includes REST, SSE, the resource registry, and optional frontend
+serving. The additive `mcp` feature provides Streamable HTTP, native MCP resource
+and prompt registration, and MCP bindings for typed operations. See the
+[Rust API reference](https://docs.rs/setpoint-server).
+
 ## Registration and hosting
 
 Create a `Registry` and call `register(store, description, admission)` for each
@@ -48,7 +61,7 @@ not acquire a database lock or establish distributed controller ownership.
 
 ## MCP endpoint
 
-Every shared router includes `/mcp` on the same listener, using the official Rust
+With `mcp` enabled, the shared router includes `/mcp` on the same listener, using the official Rust
 MCP SDK's Streamable HTTP transport. Point an MCP client at, for example,
 `http://127.0.0.1:3080/mcp`. No separate process, proxy, or application tool server
 is required. Requests use the same Host/origin policy and 1 MiB body limit as REST.
@@ -113,6 +126,11 @@ without enumerating instances.
 Register native MCP prompts with `Registry::register_mcp_prompt`. Prompt
 renderers own argument validation. HTTP-specific features continue to use
 `Options::api_routes`. Both use the shared listener's request policy.
+
+For example, the daemon binds its catalog with one operation. Read it with
+`GET /api/v1/modules`, or initialize an MCP client and call `setpoint_modules`
+with `arguments: {}`. REST returns the catalog array directly. MCP returns the same
+array in `structuredContent.result`. Both surfaces use the same handler.
 
 ## REST contract
 
@@ -198,6 +216,7 @@ reachability. Application extension routes use the same policy as built-in route
 
 ```sh
 cargo test --locked -p setpoint-server
+cargo test --locked -p setpoint-server --features mcp --test mcp
 ```
 
 The former ARR transport tests live here and cover discovery/schema shape, error

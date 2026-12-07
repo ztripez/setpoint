@@ -1,10 +1,22 @@
 [package]
 name = "setpoint-daemon"
-version = "0.1.0"
-edition = "2024"
-rust-version = "1.93"
-description = "Local REST/SSE host for durable Setpoint module invocations"
-publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Local REST, SSE, and MCP host for durable Setpoint module invocations"
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+publish = ["crates-io"]
+
+[package.metadata.docs.rs]
+all-features = true
+
+[features]
+default = ["sqlite"]
+sqlite = ["setpoint/sqlite"]
+postgres = ["setpoint/postgres"]
+mcp = ["setpoint-server/mcp"]
 
 [dependencies]
 anyhow = "1"
@@ -12,12 +24,12 @@ axum = "0.8.9"
 clap = { version = "4", features = ["derive"] }
 schemars = "1"
 serde = { version = "1", features = ["derive"] }
-setpoint = { path = "..", features = ["sqlite", "postgres"] }
-setpoint-server = { path = "../server" }
-setpoint-module = { path = "../extensions/module" }
-setpoint-wasm = { path = "../extensions/wasm" }
+setpoint = { path = "..", version = "0.1.0" }
+setpoint-server = { path = "../server", version = "0.1.0", default-features = false }
+setpoint-module = { path = "../extensions/module", version = "0.1.0" }
+setpoint-wasm = { path = "../extensions/wasm", version = "0.1.0" }
 thiserror = "2"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "net", "signal", "time", "fs"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "net", "signal", "time"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [dev-dependencies]

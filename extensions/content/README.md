@@ -1,5 +1,7 @@
 # Setpoint content controllers
 
+Add the library with `cargo add setpoint-content`. See the [Rust API reference](https://docs.rs/setpoint-content).
+
 Optional artifact availability and acquisition lifecycle controllers. The package
 uses Setpoint stores, watches and reconciliation without depending on ARR, an HTTP
 server, a registry, media inspection or a downloader implementation.

@@ -7,6 +7,9 @@ implement `Store<S>`, including cross-kind spec transactions.
 
 ## Run with PostgreSQL
 
+For the daemon, enable the `postgres` feature. A PostgreSQL-only install uses
+`cargo install --locked setpoint-daemon --no-default-features --features postgres`.
+
 Give the host a private file containing its PostgreSQL connection URL. Use a
 writable PostgreSQL primary and a database role that can initialize the
 `setpoint` schema. On a network connection, configure certificate verification
@@ -32,11 +35,10 @@ resource counter alone.
 1. Stop the source and destination hosts, including resource submitters. Keep
    a consistent SQLite snapshot with any committed WAL state. SQLite's
    `.backup` command can produce a standalone snapshot.
-2. Build the migration command with both features, using an external Cargo
-   target directory.
+2. Install the migration command with both database features.
 
    ```sh
-   cargo build --features sqlite,postgres --bin setpoint-migrate
+   cargo install --locked setpoint --features sqlite,postgres --bin setpoint-migrate
    setpoint-migrate /path/to/snapshot.sqlite /private/postgres-url
    ```
 

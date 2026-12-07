@@ -1,7 +1,7 @@
 # Setpoint REST, SSE, and MCP daemon
 
 `setpoint-daemon` runs a local controller backed by SQLite or PostgreSQL and exposes desired-state
-operations and observations over HTTP, including the built-in `/mcp` endpoint.
+operations and observations over HTTP, with an optional `/mcp` endpoint.
 Its initial resource kind is
 `setpoint/Invocation.v1alpha1`: a durable, pure invocation of an explicitly
 configured WASM module. The generic HTTP registry can also expose application
@@ -11,12 +11,12 @@ stores through the library API. HTTP and module execution remain outside the ker
 
 Build a module using [cargo-setpoint](../tools/cargo-setpoint/README.md). The starter
 echoes nonempty bytes, which makes this complete example easy to inspect. These
-commands start from the Setpoint checkout and require `jq`, `curl`, and the installed
+commands require `jq`, `curl`, and the installed
 `wasm32-unknown-unknown` Rust target:
 
 ```sh
-cargo install --locked --path tools/cargo-setpoint
-cargo install --locked --path daemon
+cargo install --locked cargo-setpoint
+cargo install --locked setpoint-daemon
 rustup target add wasm32-unknown-unknown
 work=$(mktemp -d)
 cargo setpoint new "$work/echo-module"
@@ -30,12 +30,12 @@ must exist. Module aliases can be repeated with additional `--module alias=bundl
 arguments; duplicate or empty aliases fail startup. An empty catalog permits
 inspection of existing state but cannot admit new invocations.
 
-An MCP client can connect to `http://127.0.0.1:3080/mcp` on this same listener.
+With `cargo install --locked setpoint-daemon --features mcp`, an MCP client can connect to `http://127.0.0.1:3080/mcp` on this same listener.
 The shared server exposes kind/schema discovery, resource CRUD, and history tools
 over the daemon's admitted invocation store. Writes retain the revision, digest,
 and module-admission rules used by REST. See the
 [MCP endpoint contract](../server/README.md#mcp-endpoint) for tool names and arguments.
-The module catalog remains available at `/api/v1/modules`; it is not an MCP tool.
+With `mcp` enabled, the catalog is also available as the `setpoint_modules` tool.
 
 In another terminal:
 
@@ -57,7 +57,21 @@ older observed generation is stale, including a previous `ready` result after a
 spec edit. A failing attempt is `blocked` with its diagnostic and durable retries.
 An unchanged failure does not append duplicate history on each retry.
 
+## Cargo features
+
+| Feature | Enables |
+| --- | --- |
+| `sqlite` (default) | Local SQLite store and `--database` |
+| `postgres` | PostgreSQL store and `--postgres` |
+| `mcp` | MCP at `/mcp` over the same registry |
+
+Enable at least one backend. The features are additive, and a process selects one
+backend at startup. See the [Rust API reference](https://docs.rs/setpoint-daemon).
+
 ## PostgreSQL
+
+Use `cargo install --locked setpoint-daemon --features postgres` to include both
+database providers, or add `--no-default-features` for a PostgreSQL-only binary.
 
 Use `--postgres /private/postgres-url` in place of `--database`. The latter
 continues to select SQLite. See the [database guide](../docs/database-backplane.md)
@@ -130,7 +144,7 @@ standalone `Daemon` adds its invocation controller, catalog, and database owners
 and consumes itself when serving to prevent duplicate runtime starts.
 
 ```sh
-cargo test --locked -p setpoint-server -p setpoint-daemon
+cargo test --locked -p setpoint-server -p setpoint-daemon --all-features
 ```
 
 Tests cover canonical REST writes, conflicts, finalizer deletion, malformed writes,
