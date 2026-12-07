@@ -1,4 +1,4 @@
-//! Plain-text publication and cleanup without ARR, media inspection or provider types.
+//! Publishing a text file, replaying a lost checkpoint, and cleaning up owned staging files.
 use setpoint::ResourceId;
 use setpoint_filesystem::{
     FileSource, OwnedFiles,

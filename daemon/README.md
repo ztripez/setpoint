@@ -105,11 +105,13 @@ pending invocation either: it becomes blocked until desired state is explicitly
 updated to an available pin. Already completed observations remain valid historical
 results until their desired generation changes.
 
-Input and output are raw JSON byte arrays limited to 64 KiB. Byte interpretation
-belongs to the module/application. Components receive no filesystem, network,
-clock, or store capabilities. The host bounds execution fuel, memory, and concurrent
-calls; details are in [the execution limits](../consumers/wasm-labels/README.md#execution-limits). CPU-heavy
-compilation/execution and database/filesystem operations run off async workers.
+The API carries input and output as JSON arrays of bytes, each limited to 64 KiB.
+The module defines what those bytes mean. Each call gets a fresh component
+instance, up to 16 MiB of linear memory, and 2 million units of fuel. The host
+admits two calls at a time. Components receive no filesystem, network, clock,
+or store capabilities. See the [WASM host API](https://docs.rs/setpoint-wasm)
+for the full limits. Compilation, execution, and database and filesystem
+operations run on blocking workers.
 
 For SQLite, an advisory `<database>.daemon.lock` prevents two
 daemon processes from owning the same canonical database path. Keep that sidecar

@@ -1,4 +1,4 @@
-//! Plain-text upgrade transactions, independent of ARR schemas, media policy and providers.
+//! Replacing a text file and recovering the transaction from its retained predecessor.
 use setpoint_filesystem::{FileStamp, transfer};
 use setpoint_publication::replacement::{Paths, commit_lock};
 use tokio::fs;
