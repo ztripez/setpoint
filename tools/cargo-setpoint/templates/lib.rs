@@ -1,8 +1,16 @@
 //! Pure Setpoint module. Replace the identity function with your own policy.
 
+#[allow(
+    unknown_lints,
+    reason = "Rust 1.93 predates the generated-buffer Clippy lint"
+)]
 #[expect(
     unsafe_code,
     reason = "wit-bindgen owns generated canonical ABI exports"
+)]
+#[expect(
+    clippy::same_length_and_capacity,
+    reason = "wit-bindgen generates the ownership transfer for exact-size ABI buffers"
 )]
 mod bindings {
     wit_bindgen::generate!({ path: "wit", world: "transform" });

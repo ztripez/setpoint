@@ -4,6 +4,10 @@
 //! Pure media-label policy: consume JSON tags and return a JSON display string.
 use std::{collections::BTreeMap, string::String, vec::Vec};
 
+#[allow(
+    unknown_lints,
+    reason = "Rust 1.93 predates the generated-buffer Clippy lint"
+)]
 #[expect(
     unsafe_code,
     reason = "wit-bindgen owns the generated canonical ABI exports"
