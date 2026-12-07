@@ -1,3 +1,6 @@
+// @locus component: setpoint.filesystem
+// @locus depends: setpoint.api
+
 //! Adapter implementation utility for explicitly owned filesystem outputs.
 
 use crate::Error;

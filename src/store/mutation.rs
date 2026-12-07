@@ -1,3 +1,5 @@
+//! @locus component: setpoint.store
+
 use std::collections::BTreeSet;
 
 use chrono::Utc;

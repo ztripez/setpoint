@@ -1,3 +1,6 @@
+// @locus component: setpoint.examples
+// @locus depends: setpoint.api
+
 //! Application-owned filesystem logic shared by the example and acceptance tests.
 
 use std::{

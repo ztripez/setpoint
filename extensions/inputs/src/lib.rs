@@ -1,3 +1,6 @@
+// @locus component: setpoint.inputs
+// @locus depends: setpoint.api
+
 //! Read-only dependency observations over application-owned Setpoint stores.
 //! Checks detect changed revisions and membership; they are not transactions or locks.
 mod inputs;

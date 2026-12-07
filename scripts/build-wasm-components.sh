@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# @locus component: setpoint.reference_build
+# @locus depends: setpoint.module_tooling
+# @locus depends: setpoint.label_guest
+
 # Build reference policies through the same toolchain used by external modules.
 set -euo pipefail
 cd "$(dirname "$0")/.."

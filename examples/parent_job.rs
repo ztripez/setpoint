@@ -1,3 +1,5 @@
+// @locus component: setpoint.examples
+
 //! A parent resource requests a job and observes its result through state.
 
 #[path = "support/jobs.rs"]

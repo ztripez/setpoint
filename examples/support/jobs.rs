@@ -1,3 +1,6 @@
+// @locus component: setpoint.examples
+// @locus depends: setpoint.api
+
 //! Two application controllers coordinating a request and a durable computation job.
 
 use std::{sync::Arc, time::Duration};

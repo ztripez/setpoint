@@ -1,3 +1,7 @@
+//! @locus component: setpoint.runtime
+//! @locus depends: setpoint.model
+//! @locus depends: setpoint.store
+
 //! Controllers, delayed deduplicated work, error policy, and coordinated shutdown.
 
 mod controller;
@@ -63,7 +67,7 @@ impl Default for Backoff {
     fn default() -> Self {
         Self {
             initial: Duration::from_secs(1),
-            maximum: Duration::from_secs(60),
+            maximum: Duration::from_mins(1),
         }
     }
 }

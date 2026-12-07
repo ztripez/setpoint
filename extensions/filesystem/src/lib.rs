@@ -1,3 +1,5 @@
+// @locus component: setpoint.filesystem
+
 //! Filesystem evidence and mechanics for explicitly authorized application controllers.
 //! Trusted directories are required; these path-based helpers do not defeat hostile races.
 //! Evidence is not authorization. Callers retain finalizers, guards, journals and replacement policy.

@@ -1,3 +1,7 @@
+// @locus component: setpoint.wasm_labels
+// @locus depends: setpoint.api
+// @locus depends: setpoint.wasm
+
 //! Durable media-label requests evaluated by digest-pinned WASM components.
 //!
 //! Tags are explicit snapshots (the CLI can capture them with native ffprobe).

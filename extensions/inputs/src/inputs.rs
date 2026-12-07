@@ -1,3 +1,5 @@
+// @locus component: setpoint.inputs
+
 //! Versioned, read-only access to authoritative registered resources.
 
 use crate::{InputVersion, ResourceReader};

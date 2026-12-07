@@ -1,3 +1,5 @@
+// @locus component: setpoint.media
+
 //! CLI for the local media reference consumer.
 
 use std::path::Path;

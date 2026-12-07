@@ -67,3 +67,70 @@ async fn periodic_scan_recovers_changes_when_notifications_are_silent() -> anyho
     assert_eq!(recovered?, Some(2));
     Ok(())
 }
+
+struct Held {
+    started: mpsc::UnboundedSender<u32>,
+    release: Arc<tokio::sync::Semaphore>,
+}
+#[async_trait]
+impl Reconciler<Value> for Held {
+    type Error = StoreError;
+    async fn reconcile(
+        &self,
+        resource: Resource<Value>,
+        _: Arc<dyn Store<Value>>,
+    ) -> Result<Action, StoreError> {
+        self.started.send(resource.spec.0).unwrap();
+        self.release.acquire().await.unwrap().forget();
+        Ok(Action::AwaitChange)
+    }
+}
+
+#[tokio::test]
+async fn live_worker_limit_scales_up_and_drains_down_without_cancelling() -> anyhow::Result<()> {
+    let store = Arc::new(MemoryStore::<Value>::new()?);
+    for i in 0..8 {
+        store.create(Value(i), None).await?;
+    }
+    let (limits, limit) = tokio::sync::watch::channel(NonZeroUsize::new(1).unwrap());
+    let (started, mut starts) = mpsc::unbounded_channel();
+    let release = Arc::new(tokio::sync::Semaphore::new(0));
+    let controller = Controller::new(
+        "live-workers",
+        store,
+        Held {
+            started,
+            release: release.clone(),
+        },
+    )
+    .with_concurrency(limit);
+    let shutdown = CancellationToken::new();
+    let task = tokio::spawn(controller.run(shutdown.clone()));
+    tokio::time::timeout(Duration::from_secs(2), starts.recv())
+        .await?
+        .unwrap();
+    assert!(starts.try_recv().is_err());
+    limits.send(NonZeroUsize::new(4).unwrap())?;
+    for _ in 0..3 {
+        tokio::time::timeout(Duration::from_secs(2), starts.recv())
+            .await?
+            .unwrap();
+    }
+    assert!(starts.try_recv().is_err());
+    limits.send(NonZeroUsize::new(2).unwrap())?;
+    release.add_permits(2);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), starts.recv())
+            .await
+            .is_err()
+    );
+    release.add_permits(1);
+    tokio::time::timeout(Duration::from_secs(2), starts.recv())
+        .await?
+        .unwrap();
+    assert!(starts.try_recv().is_err());
+    shutdown.cancel();
+    release.add_permits(8);
+    tokio::time::timeout(Duration::from_secs(2), task).await???;
+    Ok(())
+}

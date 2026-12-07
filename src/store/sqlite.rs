@@ -1,3 +1,5 @@
+//! @locus component: setpoint.store
+
 use std::{
     collections::BTreeMap,
     marker::PhantomData,
@@ -309,6 +311,89 @@ impl<S: ResourceSpec> Store<S> for SqliteStore<S> {
                 Self::notify(&notifications, event);
             }
             Ok(after)
+        })
+        .await
+    }
+
+    async fn commit_specs(
+        &self,
+        writes: Vec<super::SpecWrite<S>>,
+    ) -> Result<Vec<Resource<S>>, StoreError> {
+        Ok(self.commit_related(writes, Vec::new()).await?.primary)
+    }
+
+    async fn commit_related(
+        &self,
+        writes: Vec<super::SpecWrite<S>>,
+        related: Vec<super::RelatedBatch>,
+    ) -> Result<super::CommitResult<S>, StoreError> {
+        super::related::validate::<S>(writes.len(), &related)?;
+        let notifications = self.notifications.clone();
+        self.call(move |connection| {
+            let transaction =
+                connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let prepared = super::batch::prepare(writes, |uid| {
+                read::<S>(&transaction, uid)?.ok_or(StoreError::NotFound(uid))
+            })?;
+            let companions = related
+                .into_iter()
+                .map(|batch| {
+                    let kind = batch.kind;
+                    batch.prepare(&mut |uid| {
+                        transaction
+                            .query_row(
+                                "SELECT body FROM resources WHERE kind=?1 AND uid=?2",
+                                params![kind, uid.to_string()],
+                                |row| row.get(0),
+                            )
+                            .optional()?
+                            .ok_or(StoreError::NotFound(uid))
+                    })
+                })
+                .collect::<Result<Vec<_>, StoreError>>()?;
+            let mut resources = Vec::with_capacity(prepared.len());
+            for (change, resource) in prepared {
+                let sql = if change == super::batch::Change::Create {
+                    "INSERT INTO resources(kind,uid,body) VALUES (?1,?2,?3)"
+                } else {
+                    "UPDATE resources SET body=?3 WHERE kind=?1 AND uid=?2"
+                };
+                transaction.execute(
+                    sql,
+                    params![
+                        S::KIND,
+                        resource.metadata.uid.to_string(),
+                        serde_json::to_string(&resource)?
+                    ],
+                )?;
+                resources.push(resource);
+            }
+            let mut related = Vec::with_capacity(companions.len());
+            for batch in companions {
+                let mut bodies = Vec::with_capacity(batch.resources.len());
+                for resource in batch.resources {
+                    let sql = if resource.change == super::batch::Change::Create {
+                        "INSERT INTO resources(kind,uid,body) VALUES (?1,?2,?3)"
+                    } else {
+                        "UPDATE resources SET body=?3 WHERE kind=?1 AND uid=?2"
+                    };
+                    transaction.execute(
+                        sql,
+                        params![batch.kind, resource.uid.to_string(), resource.body],
+                    )?;
+                    bodies.push(resource.body);
+                }
+                related.push(super::CommittedBatch {
+                    kind: batch.kind,
+                    bodies,
+                });
+            }
+            transaction.commit()?;
+            Self::notify(&notifications, WatchEvent::Resync);
+            Ok(super::CommitResult {
+                primary: resources,
+                related,
+            })
         })
         .await
     }

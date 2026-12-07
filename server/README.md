@@ -1,7 +1,7 @@
-# Shared Setpoint REST/SSE server
+# Shared Setpoint REST, SSE, and MCP server
 
 `setpoint-server` provides typed resource registration, asynchronous admission,
-REST operations, SSE invalidations, local browser protection, static frontend
+REST operations, SSE invalidations, MCP tools, local browser protection, static frontend
 hosting, and coordinated HTTP/runtime shutdown. ARR and `setpoint-daemon` both use
 this implementation. It has no WASM dependency and does not choose an application's
 database location or resource kinds. The Setpoint kernel stays independent of HTTP.
@@ -30,6 +30,9 @@ and JSON schemas derive from the canonical Rust spec type.
 * `development_origin`: one exact additional HTTP loopback origin without
   credentials, path, query, or trailing slash. This supports a development proxy;
   it does not enable CORS.
+* `allow_any_host`: accept any valid Host authority and permit non-loopback
+  listeners. Browser origins must match the request Host over HTTP or HTTPS, or
+  one of the explicitly permitted local/development origins. Defaults to `false`.
 * `api_routes`: application-specific routes mounted under `/api/v1`, with the same
   Host/origin policy. Do not overlap built-in paths. The WASM daemon uses this for
   its module catalog; module installation is not part of the shared transport.
@@ -38,10 +41,78 @@ Pass the resulting router and the same shutdown token to
 `serve(listener, router, shutdown, |token| run_application(token)).await`. The
 application owns controller composition. Successful completion of a catalog-only
 runtime keeps HTTP available until cancellation. Runtime/HTTP failure cancels the
-peer and is returned. Shutdown closes SSE and drains active work for at most ten
+peer and is returned. Shutdown closes SSE and MCP requests and drains active work for at most ten
 seconds; a drain timeout is an error. Already-started blocking work can outlive a
 dropped future, so the embedding host owns process termination. This library does
 not acquire a database lock or establish distributed controller ownership.
+
+## MCP endpoint
+
+Every shared router includes `/mcp` on the same listener, using the official Rust
+MCP SDK's Streamable HTTP transport. Point an MCP client at, for example,
+`http://127.0.0.1:3080/mcp`. No separate process, proxy, or application tool server
+is required. Requests use the same Host/origin policy and 1 MiB body limit as REST.
+
+The endpoint provides these tools over the existing registered stores:
+
+| Tool | Arguments | Result |
+| --- | --- | --- |
+| `setpoint_kinds` | None | Registered kind names and module descriptions |
+| `setpoint_schema` | `kind` | JSON Schema from the canonical desired-spec type |
+| `setpoint_list` | `kind` | Authoritative resource envelopes |
+| `setpoint_get` | `kind`, `uid` | One authoritative resource envelope |
+| `setpoint_create` | `kind`, `spec`, optional `name` | Admitted resource with store-assigned identity |
+| `setpoint_update` | `kind`, `uid`, `expected_revision`, `spec` | Admitted complete replacement at that revision |
+| `setpoint_delete` | `kind`, `uid`, `expected_revision` | Deleting envelope while finalizers remain, or `null` after removal |
+| `setpoint_history` | Optional `kind`, `uid`, `level`, `limit` | The same bounded history result as REST |
+
+Discover kinds and read their schemas before submitting specs. The `spec` argument
+is validated against its registered Rust type and admission policy, including
+unknown-field rejection. Revisions must be positive. Tools cannot write status,
+edit finalizers, or force deletion. Accepted writes change desired state;
+controllers reconcile asynchronously. Read status and history to inspect results.
+
+Successful tool results contain structured JSON and a text representation. Tool
+execution failures set `isError: true` and return
+`{ "error": { "code": "…", "message": "…" } }`, using the same domain error codes
+as REST. Invalid tool arguments also fail visibly; unroutable protocol requests
+use MCP errors. Tool annotations distinguish reads and mutations.
+
+The transport is stateless: clients can initialize normally, but no session ID,
+legacy SSE connection, replay buffer, or persistent client session is allocated.
+Request/response operations prefer JSON replies. The server cancellation token
+also governs MCP request tasks. MCP subscriptions and application-specific
+`api_routes` are not exposed as tools. An empty registry reports no kinds;
+applications must register only the stores they intend generic clients to access.
+Cancellation drops pending async tool work; it does not roll back completed
+mutations or blocking storage work already dispatched.
+
+## Host extensions
+
+Register a shared application operation once through `Registry::register_operation`.
+Specify its REST method and static path under `/api/v1`, its MCP tool name and
+description, and one typed async handler. Both surfaces use the handler's
+validation, access decisions, and domain errors. A denied operation returns
+`forbidden` over either protocol. GET arguments come from REST query fields
+and other operations accept a JSON body. MCP uses a JSON argument object and
+discovers its schema from the Rust input type. A successful shared tool returns
+the REST response body under `structuredContent.result`.
+
+For example, the daemon exposes its module catalog through
+`GET /api/v1/modules` and `setpoint_modules`. A host can supply another operation
+with `register_operation` while keeping the domain controller on its normal
+resource and reconciliation path.
+
+A registered Setpoint kind already participates in generic REST and MCP tools.
+Opt a kind into native MCP reads with `Registry::expose_mcp_resources`. Clients
+can discover URI templates with `resources/templates/list` and fetch the same
+resource envelope through `resources/read`. The URI has the form
+`setpoint://resources/{uid}?kind=<encoded-kind>`. The server lists templates
+without enumerating instances.
+
+Register native MCP prompts with `Registry::register_mcp_prompt`. Prompt
+renderers own argument validation. HTTP-specific features continue to use
+`Options::api_routes`. Both use the shared listener's request policy.
 
 ## REST contract
 
@@ -107,14 +178,21 @@ appends do not publish resource notifications, so activity views also need polli
 
 ## Local browser policy
 
-Only loopback listener addresses are accepted. Each request needs one Host matching
-the bound address or `localhost` on the same port. Browser Origin must match either
-of these or the configured development origin. Duplicate Host/Origin headers are
-rejected; cross-site requests without an allowed Origin are rejected. Responses
-include `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`.
+By default only loopback listener addresses are accepted. Each request needs one
+Host matching the bound address or `localhost` on the same port. Browser Origin
+must match either of these or the configured development origin.
 
-There is no authentication, TLS, general CORS, or public binding. Local processes
-are trusted. Application extension routes use the same policy as built-in routes.
+Applications can set `Options::allow_any_host` to `true` to accept arbitrary
+hostnames and non-loopback listeners. Each request still needs one valid Host
+authority without credentials. HTTP or HTTPS origins matching that request's Host
+are accepted alongside the explicitly permitted local/development origins.
+Duplicate Host/Origin headers and cross-site requests without an allowed Origin
+remain rejected. Responses include `Cache-Control: no-store` and
+`X-Content-Type-Options: nosniff`.
+
+There is no authentication, TLS, or general CORS. Applications opting into any Host
+also opt out of DNS rebinding protection; their listener determines network
+reachability. Application extension routes use the same policy as built-in routes.
 
 ## Verification
 
@@ -129,3 +207,6 @@ Memory-store tests cover watch lag. Hosting tests exercise async normalization,
 shared typed store identity, development origins, extension protection, catalog-only
 hosting, peer failure, and bounded shutdown. ARR retains domain/CLI tests and live
 browser tests that exercise this shared server through its application composition.
+MCP tests exercise protocol initialization and discovery, real TCP calls,
+REST/MCP store identity, admission, revisions, finalizers, history, request limits,
+Host/origin protection, and cancellation during a pending tool call.

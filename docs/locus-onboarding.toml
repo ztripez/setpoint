@@ -1,0 +1,11 @@
+outcome = "retain"
+conclusion = "The source trace established the initial reconciliation, persistence, and workspace component map. Existing Locus discovery and annotation guidance covers this work."
+evidence = [
+  "architecture.locus",
+  "src/runtime/controller.rs",
+  "src/store/mutation.rs",
+  "src/store/memory.rs",
+  "src/store/sqlite.rs",
+  "server/src/registry.rs",
+  "daemon/src/lib.rs",
+]

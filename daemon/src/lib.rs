@@ -1,12 +1,20 @@
+// @locus component: setpoint.daemon
+// @locus depends: setpoint.api
+// @locus depends: setpoint.server
+// @locus depends: setpoint.wasm
+
 //! Optional loopback REST/SSE hosting over Setpoint stores and bounded WASM calls.
 //!
 //! HTTP mutations change desired specs or request deletion. Stores and controllers
 //! retain ownership of revisions, observations, finalizers, scheduling, and history.
 mod invocation;
-use axum::{Json, routing::get};
+use axum::http::Method;
 pub use invocation::{Invocation, InvocationStatus, ModuleInfo, Modules};
-use setpoint::{CancellationToken, Controller, Runtime, SqliteStore};
-use setpoint_server::{Options, Registry};
+use setpoint::{
+    CancellationToken, Controller, PostgresDatabase, PostgresOwnership, ResourceSpec, Runtime,
+    SqliteStore, Store,
+};
+use setpoint_server::{NoArguments, Operation, Options, Registry};
 use setpoint_wasm::Host;
 use std::{
     fs::{File, OpenOptions},
@@ -50,11 +58,14 @@ pub enum Error {
 /// One exclusive local invocation runtime with shared REST/SSE access.
 pub struct Daemon {
     registry: Registry,
-    modules: Modules,
     runtime: Runtime,
-    // The advisory sidecar lock protects this database across daemon processes.
-    _ownership: File,
+    _ownership: Ownership,
 }
+enum Ownership {
+    Sqlite { _lock: File },
+    Postgres { _lock: PostgresOwnership },
+}
+
 impl Daemon {
     /// Open durable storage, acquire exclusive daemon ownership, and verify modules.
     ///
@@ -68,9 +79,31 @@ impl Daemon {
     ) -> Result<Self, Error> {
         let path = database.as_ref().to_owned();
         let (path, ownership) = tokio::task::spawn_blocking(move || lock_database(&path)).await??;
+        let store = SqliteStore::<Invocation>::open(path).await?;
+        Self::open_with_store(entries, store, Ownership::Sqlite { _lock: ownership }).await
+    }
+
+    /// Open an invocation runtime using the configured `PostgreSQL` database.
+    /// # Errors
+    /// Returns ownership, database, module, or host initialization errors.
+    pub async fn open_postgres(
+        url: &str,
+        entries: impl IntoIterator<Item = (String, PathBuf)>,
+    ) -> Result<Self, Error> {
+        let database = PostgresDatabase::connect(url).await?;
+        let ownership = database.try_own("setpoint/daemon").await?;
+        let store = database.store::<Invocation>()?;
+        Self::open_with_store(entries, store, Ownership::Postgres { _lock: ownership }).await
+    }
+
+    async fn open_with_store(
+        entries: impl IntoIterator<Item = (String, PathBuf)>,
+        store: impl Store<Invocation>,
+        ownership: Ownership,
+    ) -> Result<Self, Error> {
         let host = Host::new().await?;
         let modules = Modules::load(entries, &host).await?;
-        let store = Arc::new(SqliteStore::<Invocation>::open(path).await?);
+        let store = Arc::new(store);
         let mut registry = Registry::default();
         let admission = modules.clone();
         registry.register(
@@ -81,18 +114,16 @@ impl Daemon {
                 Ok(spec)
             },
         )?;
+        registry.expose_mcp_resources(Invocation::KIND)?;
+        register_module_catalog(&mut registry, modules.infos())?;
         let mut runtime = Runtime::new();
         runtime.register(Controller::new(
             "module-invocations",
             store,
-            invocation::InvocationController {
-                host,
-                modules: modules.clone(),
-            },
+            invocation::InvocationController { host, modules },
         ))?;
         Ok(Self {
             registry,
-            modules,
             runtime,
             _ownership: ownership,
         })
@@ -104,21 +135,16 @@ impl Daemon {
     /// for outstanding requests/reconciliations to drain. Interrupted pure calls
     /// can be repeated safely on restart. A peer failure is returned to the caller.
     /// # Panics
-    /// Rejects extension route collisions with the standard API or `/modules`.
+    /// Rejects application route collisions with the shared API.
     /// # Errors
     /// Returns listener, HTTP, runtime, or shutdown-deadline failures.
     pub async fn serve(
         self,
         listener: TcpListener,
-        mut options: Options,
+        options: Options,
         shutdown: CancellationToken,
     ) -> Result<(), Error> {
         let stop = shutdown.child_token();
-        let infos = self.modules.infos();
-        options.api_routes = options.api_routes.route(
-            "/modules",
-            get(move || std::future::ready(Json(infos.clone()))),
-        );
         let routes =
             setpoint_server::router(self.registry, listener.local_addr()?, options, stop.clone())
                 .await?;
@@ -126,6 +152,24 @@ impl Daemon {
         Ok(())
     }
 }
+fn register_module_catalog(
+    registry: &mut Registry,
+    infos: Vec<ModuleInfo>,
+) -> Result<(), setpoint_server::Error> {
+    registry.register_operation(
+        Operation {
+            method: Method::GET,
+            path: "/modules",
+            tool: "setpoint_modules",
+            description: "List the daemon's configured module aliases and pinned manifests.",
+        },
+        move |_: NoArguments| std::future::ready(Ok(infos.clone())),
+    )
+}
+
+#[cfg(test)]
+mod catalog_tests;
+
 fn lock_database(path: &Path) -> Result<(PathBuf, File), Error> {
     let database = OpenOptions::new()
         .create(true)

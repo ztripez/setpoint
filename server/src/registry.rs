@@ -1,10 +1,20 @@
+// @locus component: setpoint.server
+// @locus depends: setpoint.api
+// @locus depends: setpoint.inputs
+
 //! Typed store registration with a generic JSON boundary for application clients.
 
 use schemars::JsonSchema;
-use serde::{Serialize, de::DeserializeOwned};
+use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use setpoint::{Mutation, ResourceId, ResourceSpec, Store, async_trait};
-use std::{any::Any, collections::BTreeMap, sync::Arc};
+use std::{
+    any::Any,
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
+
+use crate::{operations::RegisteredOperation, prompts::RegisteredPrompt};
 
 /// Registration, admission, storage, and host execution failures.
 #[derive(Debug, thiserror::Error)]
@@ -12,6 +22,9 @@ pub enum Error {
     /// Invalid selection, resource kind, or module-owned input.
     #[error("invalid input: {0}")]
     Invalid(String),
+    /// The requested operation is denied by the host or domain policy.
+    #[error("access denied: {0}")]
+    Forbidden(String),
     /// An implementation module failed admission or initialization.
     #[error("module failed: {0}")]
     Module(#[source] Box<dyn std::error::Error + Send + Sync>),
@@ -33,8 +46,16 @@ pub enum Error {
 /// # Errors
 /// Returns malformed/type-invalid JSON or paths of unrecognized fields.
 pub fn decode<T: DeserializeOwned>(input: Value) -> Result<T, Error> {
+    decode_input(input, Error::Json)
+}
+
+pub(super) fn decode_input<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
+    input: D,
+    error: impl FnOnce(D::Error) -> Error,
+) -> Result<T, Error> {
     let mut ignored = Vec::new();
-    let decoded = serde_ignored::deserialize(input, |path| ignored.push(path.to_string()))?;
+    let decoded =
+        serde_ignored::deserialize(input, |path| ignored.push(path.to_string())).map_err(error)?;
     if !ignored.is_empty() {
         return Err(Error::Invalid(format!(
             "unrecognized fields: {}",
@@ -175,6 +196,9 @@ impl<S: ResourceSpec + JsonSchema, T: Store<S>> ResourceAccess for Entry<S, T> {
 #[derive(Clone, Default)]
 pub struct Registry {
     entries: BTreeMap<&'static str, Arc<dyn ResourceAccess>>,
+    pub(super) operations: Vec<RegisteredOperation>,
+    pub(super) mcp_resources: BTreeSet<&'static str>,
+    pub(super) prompts: BTreeMap<String, RegisteredPrompt>,
 }
 impl Registry {
     /// Register an existing typed store with its description and admission policy.
@@ -206,6 +230,16 @@ impl Registry {
         );
         Ok(())
     }
+    /// Expose a registered kind through native MCP resource templates and reads.
+    /// The resource is read through the same authoritative access as REST.
+    /// # Errors
+    /// Returns an error if the kind has not been registered.
+    pub fn expose_mcp_resources(&mut self, kind: &str) -> Result<(), Error> {
+        let kind = self.resource(kind)?.kind().kind;
+        self.mcp_resources.insert(kind);
+        Ok(())
+    }
+
     /// Whether this registry contains a resource kind.
     #[must_use]
     pub fn contains(&self, kind: &str) -> bool {

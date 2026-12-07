@@ -1,3 +1,5 @@
+// @locus component: setpoint.content
+
 //! Shared acquisition status and lifecycle, with application-selected source adapters.
 
 use crate::{

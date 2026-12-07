@@ -1,3 +1,5 @@
+// @locus component: setpoint.content
+
 //! SQLite-backed text materialization using the public content-controller API.
 //! Reconciliation is stepped explicitly to make checkpoint/reopen assertions deterministic.
 use anyhow::{Context, ensure};

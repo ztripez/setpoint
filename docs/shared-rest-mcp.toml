@@ -1,0 +1,3 @@
+outcome = "retain"
+conclusion = "The host registers one typed operation for REST and MCP. Native MCP reads reuse the existing resource reader, and the host can register MCP prompts independently. The daemon module catalog has one handler exposed through both protocols."
+evidence = ["server/src/operations.rs", "server/src/mcp_resources.rs", "server/src/prompts.rs", "server/tests/mcp.rs", "daemon/src/lib.rs", "daemon/src/catalog_tests.rs"]

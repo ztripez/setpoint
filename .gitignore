@@ -1,4 +1,5 @@
 /target/
+/.locus
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal

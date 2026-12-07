@@ -1,3 +1,5 @@
+// @locus component: setpoint.media
+
 //! Desired library entries and checkpointed local imports.
 
 use std::{path::PathBuf, time::SystemTime};

@@ -1,3 +1,5 @@
+//! @locus component: setpoint.model
+
 //! Domain-independent resource, condition, and event types.
 
 use std::{collections::BTreeSet, fmt::Debug};
@@ -163,6 +165,7 @@ pub struct Condition {
 
 /// Severity of a historical event.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum EventLevel {
     /// Expected application activity.
     Normal,

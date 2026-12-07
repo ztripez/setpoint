@@ -1,3 +1,6 @@
+// @locus component: setpoint.content
+// @locus depends: setpoint.api
+
 //! Canonical content contracts; existing persisted kind names remain stable.
 use serde::{Deserialize, Serialize};
 use setpoint::{ResourceRef, ResourceSpec};

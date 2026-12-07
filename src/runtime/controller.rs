@@ -1,5 +1,8 @@
+//! @locus component: setpoint.runtime
+
 use std::{
     collections::{HashMap, HashSet},
+    num::NonZeroUsize,
     sync::Arc,
     time::Duration,
 };
@@ -9,7 +12,7 @@ use futures::{
     StreamExt,
     stream::{BoxStream, SelectAll},
 };
-use tokio::{task::JoinSet, time::Instant};
+use tokio::{sync::watch, task::JoinSet, time::Instant};
 use tokio_util::sync::CancellationToken;
 use tracing::Instrument;
 
@@ -56,6 +59,7 @@ pub struct Controller<S: ResourceSpec, R: Reconciler<S>> {
     store: Arc<dyn Store<S>>,
     reconciler: Arc<R>,
     config: ControllerConfig,
+    concurrency: Option<watch::Receiver<NonZeroUsize>>,
     related: Vec<Triggers>,
 }
 
@@ -67,6 +71,7 @@ impl<S: ResourceSpec, R: Reconciler<S>> Controller<S, R> {
             store,
             reconciler: Arc::new(reconciler),
             config: ControllerConfig::default(),
+            concurrency: None,
             related: Vec::new(),
         }
     }
@@ -76,6 +81,22 @@ impl<S: ResourceSpec, R: Reconciler<S>> Controller<S, R> {
     pub fn with_config(mut self, config: ControllerConfig) -> Self {
         self.config = config;
         self
+    }
+
+    /// Follow a live worker limit instead of the static configuration's concurrency.
+    /// Increasing it dispatches waiting resources immediately. Decreasing it lets active
+    /// reconciliations finish before dispatching more. Closing the channel stops the
+    /// controller with an error; the sender must live as long as the runtime.
+    #[must_use]
+    pub fn with_concurrency(mut self, limit: watch::Receiver<NonZeroUsize>) -> Self {
+        self.concurrency = Some(limit);
+        self
+    }
+
+    fn concurrency(&self) -> usize {
+        self.concurrency
+            .as_ref()
+            .map_or(self.config.concurrency, |limit| limit.borrow().get())
     }
 
     /// Map related-resource notifications, including deletions, to primary identities.
@@ -297,7 +318,7 @@ impl<S: ResourceSpec, R: Reconciler<S>> Runner<S, R> {
     }
 
     fn dispatch(&mut self) {
-        while self.active.len() < self.controller.config.concurrency {
+        while self.active.len() < self.controller.concurrency() {
             let Some(uid) = self.queue.pop_ready(&self.active) else {
                 break;
             };
@@ -457,13 +478,14 @@ impl<S: ResourceSpec, R: Reconciler<S>> Runner<S, R> {
                 return Ok(());
             }
             self.dispatch();
-            let due = if self.active.len() < self.controller.config.concurrency {
+            let due = if self.active.len() < self.controller.concurrency() {
                 self.queue.next(&self.active)
             } else {
                 None
             };
             tokio::select! {
                 () = shutdown.cancelled() => return Ok(()),
+                result = concurrency_changed(&mut self.controller.concurrency) => result?,
                 event = watches.next() => match event {
                     Some(Ok(trigger)) => self.trigger(trigger).await?,
                     Some(Err(error)) => return Err(error.into()),
@@ -501,6 +523,18 @@ fn deadline(delay: Duration) -> Result<Instant, RuntimeError> {
     Instant::now()
         .checked_add(delay)
         .ok_or_else(|| RuntimeError::Invalid("schedule exceeds monotonic timer range".into()))
+}
+
+async fn concurrency_changed(
+    limit: &mut Option<watch::Receiver<NonZeroUsize>>,
+) -> Result<(), RuntimeError> {
+    match limit {
+        Some(limit) => limit
+            .changed()
+            .await
+            .map_err(|_| RuntimeError::Invalid("Controller worker-limit channel closed".into())),
+        None => std::future::pending().await,
+    }
 }
 
 async fn wait_until(deadline: Option<Instant>) {

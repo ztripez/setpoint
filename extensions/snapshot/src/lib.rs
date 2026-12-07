@@ -1,3 +1,7 @@
+// @locus component: setpoint.snapshot
+// @locus depends: setpoint.api
+// @locus depends: setpoint.content
+
 //! Optional snapshot reconciliation over application-owned payloads and persisted schemas.
 //! Provider cooldowns are observations; operational failures use Setpoint's runtime retry policy.
 use chrono::{DateTime, Utc};

@@ -1,3 +1,7 @@
+// @locus component: setpoint.publication
+// @locus depends: setpoint.api
+// @locus depends: setpoint.filesystem
+
 //! Non-replacing publication lifecycle over host-owned journals and explicit authority.
 //! The host retains policy and schema ownership; the default controller never replaces files.
 //! Explicit retained replacement transactions are available separately.

@@ -1,21 +1,34 @@
-//! Shared loopback REST/SSE hosting over canonical Setpoint resources.
+// @locus component: setpoint.server
+
+//! Shared REST/SSE hosting over canonical Setpoint resources.
 //!
 //! Applications supply stores, descriptions, admission policies, and controllers.
 //! This crate owns HTTP behavior and optional frontend serving, independently of
 //! application domains, database selection, and WASM execution.
 mod error;
 mod events;
+mod history;
 mod http;
+mod mcp;
+mod mcp_resources;
+mod operations;
+mod prompts;
 mod registry;
 mod security;
 mod serve;
 
-use axum::{Json, Router, middleware, routing::get};
+use axum::{Json, Router, extract::DefaultBodyLimit, middleware, routing::get};
+pub use operations::{NoArguments, Operation};
 pub use registry::{Admission, Error, Kind, Registry, ResourceAccess, decode};
+use rmcp::transport::streamable_http_server::{
+    StreamableHttpServerConfig, StreamableHttpService, session::never::NeverSessionManager,
+};
 pub use serve::{ServeError, serve};
 use setpoint::CancellationToken;
 use std::{net::SocketAddr, path::PathBuf};
 use tower_http::services::{ServeDir, ServeFile};
+
+const MAX_REQUEST_BYTES: usize = 1024 * 1024;
 
 #[derive(Clone)]
 struct ServerState {
@@ -23,7 +36,7 @@ struct ServerState {
     shutdown: CancellationToken,
 }
 
-/// Optional local browser hosting over the same resource API.
+/// Browser hosting options over the same resource API.
 #[derive(Clone, Debug, Default)]
 pub struct Options {
     /// Built frontend directory containing a regular `index.html` file.
@@ -31,6 +44,10 @@ pub struct Options {
     /// Exact additional HTTP loopback origin, without credentials/path/trailing slash.
     /// This supports a development proxy and does not enable CORS.
     pub development_origin: Option<String>,
+    /// Accept any valid Host authority and allow non-loopback listeners.
+    /// Browser origins must still match the request Host or an explicitly allowed
+    /// origin. Defaults to false, preserving the loopback Host/origin policy.
+    pub allow_any_host: bool,
     /// Additional application routes under `/api/v1`, protected by the same policy.
     /// Paths must not overlap the built-in resource endpoints.
     pub api_routes: Router,
@@ -39,30 +56,55 @@ pub struct Options {
 /// Build the shared API and optional static frontend over registered stores.
 ///
 /// Unknown `/api` routes always return JSON errors, including when SPA fallback
-/// is enabled. SSE closes on `shutdown`. Callers own controller startup and must
-/// apply the same shutdown token to their serving lifecycle.
+/// is enabled. `/mcp` exposes the same registered stores over Streamable HTTP.
+/// SSE and MCP requests close on `shutdown`. Callers own controller startup and
+/// must apply the same shutdown token to their serving lifecycle.
 /// # Panics
 /// Axum rejects extension routes that overlap the built-in API paths.
 /// # Errors
-/// Rejects non-loopback listeners, invalid origins, or missing frontend files.
+/// Rejects non-loopback listeners unless [`Options::allow_any_host`] is enabled,
+/// invalid development origins, conflicting tool names, or missing frontend files.
 pub async fn router(
     registry: Registry,
     address: SocketAddr,
     options: Options,
     shutdown: CancellationToken,
 ) -> Result<Router, Error> {
-    let policy = security::Policy::new(address, options.development_origin)?;
+    let policy =
+        security::Policy::new(address, options.development_origin, options.allow_any_host)?;
+    let handler = mcp::McpHandler::new(registry.clone(), shutdown.child_token())?;
+    let mcp = StreamableHttpService::new(
+        move || Ok(handler.clone()),
+        NeverSessionManager::default().into(),
+        StreamableHttpServerConfig::default()
+            .with_legacy_session_mode(false)
+            .with_json_response(true)
+            .with_cancellation_token(shutdown.child_token())
+            .with_max_request_body_bytes(MAX_REQUEST_BYTES)
+            // The outer Setpoint policy validates Host and Origin for every route.
+            .disable_allowed_hosts(),
+    );
+    let mut shared = http::routes();
+    for operation in &registry.operations {
+        shared = shared.route(operation.binding.path, operation.rest.clone());
+    }
     let state = ServerState { registry, shutdown };
     let api = Router::new()
         .nest(
             "/v1",
-            http::routes().with_state(state).merge(options.api_routes),
+            shared
+                .layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES))
+                .with_state(state)
+                .merge(options.api_routes),
         )
         .fallback(http::not_found);
-    let mut routes = Router::new().nest("/api", api).route(
-        "/healthz",
-        get(|| async { Json(serde_json::json!({"status":"ok"})) }),
-    );
+    let mut routes = Router::new()
+        .nest("/api", api)
+        .route_service("/mcp", mcp)
+        .route(
+            "/healthz",
+            get(|| async { Json(serde_json::json!({"status":"ok"})) }),
+        );
     if let Some(directory) = options.ui_directory {
         let directory = tokio::fs::canonicalize(directory).await?;
         let index = directory.join("index.html");

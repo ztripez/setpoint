@@ -1,3 +1,5 @@
+// @locus component: setpoint.media
+
 use std::{io::SeekFrom, sync::Arc, time::Duration};
 
 use setpoint::{Action, Event, Mutation, Reconciler, Resource, Store, async_trait};

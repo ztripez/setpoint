@@ -1,3 +1,5 @@
+// @locus component: setpoint.media
+
 //! Bounded asynchronous access to the local ffprobe executable.
 
 use std::{

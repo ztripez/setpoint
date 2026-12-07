@@ -1,3 +1,6 @@
+// @locus component: setpoint.module_tooling
+// @locus depends: setpoint.wasm
+
 //! Cargo subcommand for independently authored Setpoint WASM modules.
 mod artifact;
 mod build;

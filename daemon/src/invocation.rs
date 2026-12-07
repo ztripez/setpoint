@@ -1,3 +1,6 @@
+// @locus component: setpoint.daemon
+// @locus depends: setpoint.module
+
 //! Durable, pure calls to an explicitly configured module catalog.
 use crate::Error;
 use schemars::JsonSchema;

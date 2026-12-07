@@ -1,0 +1,138 @@
+# @locus component: setpoint.api
+# @locus responsibility: Exports Setpoint's public resource, store, and controller APIs.
+# @locus depends: setpoint.model
+# @locus depends: setpoint.runtime
+# @locus depends: setpoint.store
+# @locus boundary: kernel
+
+# @locus component: setpoint.model
+# @locus responsibility: Defines typed resource envelopes, identities, status, conditions, and structured events.
+# @locus owns: setpoint.resource_model
+# @locus boundary: kernel
+
+# @locus component: setpoint.store
+# @locus responsibility: Applies shared revision and lifecycle transitions inside memory, SQLite, or PostgreSQL atomic boundaries and provides watches, event history, and saved retry schedules.
+# @locus owns: setpoint.resource_state
+# @locus owns: setpoint.mutation_semantics
+# @locus owns: setpoint.event_history
+# @locus owns: setpoint.saved_schedules
+# @locus depends: setpoint.model
+# @locus boundary: kernel
+
+# @locus component: setpoint.runtime
+# @locus responsibility: Registers controllers, recovers pending work, dispatches against fresh state, and persists the next action through the store.
+# @locus owns: setpoint.reconciliation_scheduling
+# @locus depends: setpoint.model
+# @locus depends: setpoint.store
+# @locus boundary: kernel
+
+# @locus component: setpoint.server
+# @locus responsibility: Adapts registered stores and host operations to REST, SSE, and MCP and coordinates serving and shutdown with an application runtime.
+# @locus depends: setpoint.api
+# @locus depends: setpoint.inputs
+# @locus boundary: transport
+
+# @locus component: setpoint.daemon
+# @locus responsibility: Composes the server, configured durable store, and runtime for a configured catalog of digest-pinned module invocations.
+# @locus owns: setpoint.module_catalog
+# @locus owns: setpoint.invocation_policy
+# @locus depends: setpoint.api
+# @locus depends: setpoint.module
+# @locus depends: setpoint.server
+# @locus depends: setpoint.wasm
+# @locus boundary: host
+
+# @locus component: setpoint.content
+# @locus responsibility: Reconciles availability for artifacts and drives acquisition through application adapters.
+# @locus owns: setpoint.artifact_and_acquisition_contracts
+# @locus depends: setpoint.api
+# @locus boundary: extension
+
+# @locus component: setpoint.filesystem
+# @locus responsibility: Collects file evidence and manages owned staging, bounded copies, and filesystem transfer primitives.
+# @locus depends: setpoint.api
+# @locus boundary: extension
+
+# @locus component: setpoint.git
+# @locus responsibility: Publishes immutable artifact manifests to an operator-configured Git branch and records publication state.
+# @locus owns: setpoint.git_output_contract
+# @locus depends: setpoint.api
+# @locus boundary: extension
+
+# @locus component: setpoint.inputs
+# @locus responsibility: Defines read-only typed input access and captures the revisions a controller observed.
+# @locus owns: setpoint.input_version_contract
+# @locus depends: setpoint.api
+# @locus boundary: extension
+
+# @locus component: setpoint.module
+# @locus responsibility: Defines and validates module bundle manifests and checks the pinned component through the WASM host.
+# @locus owns: setpoint.module_bundle_format
+# @locus depends: setpoint.wasm
+# @locus boundary: extension
+
+# @locus component: setpoint.publication
+# @locus responsibility: Drives authorized file publication and provides replacement commit and recovery primitives.
+# @locus depends: setpoint.api
+# @locus depends: setpoint.filesystem
+# @locus boundary: extension
+
+# @locus component: setpoint.selection
+# @locus responsibility: Records candidate eligibility and ranking from revision-tracked inputs using application-supplied policy.
+# @locus owns: setpoint.candidate_and_ranking_contracts
+# @locus depends: setpoint.api
+# @locus depends: setpoint.content
+# @locus depends: setpoint.inputs
+# @locus boundary: extension
+
+# @locus component: setpoint.snapshot
+# @locus responsibility: Refreshes application-owned external snapshots according to refresh policy.
+# @locus depends: setpoint.api
+# @locus depends: setpoint.content
+# @locus boundary: extension
+
+# @locus component: setpoint.wasm
+# @locus responsibility: Defines the transform ABI and executes digest-pinned WASM components with bounded resources and an empty host linker.
+# @locus owns: setpoint.transform_abi
+# @locus boundary: extension
+
+# @locus component: setpoint.media
+# @locus responsibility: Imports media into an owned filesystem library and reconciles trackable probe results.
+# @locus owns: setpoint.media_import_contracts
+# @locus depends: setpoint.api
+# @locus boundary: consumer
+
+# @locus component: setpoint.wasm_labels
+# @locus responsibility: Reconciles media label requests through a pinned WASM transform.
+# @locus owns: setpoint.media_label_request
+# @locus depends: setpoint.api
+# @locus depends: setpoint.media
+# @locus depends: setpoint.wasm
+# @locus boundary: consumer
+
+# @locus component: setpoint.label_guest
+# @locus responsibility: Transforms media tags into a display label under the selected guest policy.
+# @locus depends: setpoint.wasm
+# @locus boundary: consumer
+
+# @locus component: setpoint.examples
+# @locus responsibility: Demonstrates SQLite-backed file replication and a parent/job lifecycle using the public API.
+# @locus depends: setpoint.api
+# @locus boundary: example
+
+# @locus component: setpoint.module_tooling
+# @locus responsibility: Scaffolds, builds, verifies, and tests Setpoint WASM bundles.
+# @locus depends: setpoint.module
+# @locus depends: setpoint.wasm
+# @locus boundary: tooling
+
+# @locus component: setpoint.storage_migration
+# @locus responsibility: Copies and verifies an offline SQLite snapshot in an empty PostgreSQL Setpoint database.
+# @locus depends: setpoint.api
+# @locus boundary: tooling
+
+# @locus component: setpoint.reference_build
+# @locus responsibility: Builds both label guest policies through cargo-setpoint and copies them to the demo paths.
+# @locus depends: setpoint.label_guest
+# @locus depends: setpoint.module_tooling
+# @locus boundary: tooling

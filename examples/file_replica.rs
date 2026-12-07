@@ -1,3 +1,5 @@
+// @locus component: setpoint.examples
+
 //! Persistent `FileReplica` demonstration; see README for the command sequence.
 
 #[path = "support/replica.rs"]

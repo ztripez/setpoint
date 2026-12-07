@@ -1,6 +1,8 @@
+// @locus component: setpoint.server
+
 //! Structured transport errors without changing registry failure semantics.
 
-use crate::registry::Error;
+use crate::registry::{Error, Registry, ResourceAccess};
 use axum::{
     Json,
     http::StatusCode,
@@ -12,6 +14,20 @@ pub(super) struct ApiError {
     pub(super) status: StatusCode,
     pub(super) code: &'static str,
     pub(super) message: String,
+}
+
+pub(super) fn resource<'a>(
+    registry: &'a Registry,
+    kind: &str,
+) -> Result<&'a dyn ResourceAccess, ApiError> {
+    if !registry.contains(kind) {
+        return Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            "unknown_kind",
+            format!("Unregistered resource kind: {kind}"),
+        ));
+    }
+    Ok(registry.resource(kind)?)
 }
 
 impl ApiError {
@@ -33,6 +49,7 @@ impl From<Error> for ApiError {
             Error::Invalid(_) | Error::Json(_) | Error::Store(setpoint::StoreError::Invalid(_)) => {
                 (StatusCode::UNPROCESSABLE_ENTITY, "invalid_spec")
             }
+            Error::Forbidden(_) => (StatusCode::FORBIDDEN, "forbidden"),
             Error::Store(setpoint::StoreError::NotFound(_)) => (StatusCode::NOT_FOUND, "not_found"),
             Error::Store(setpoint::StoreError::Conflict { .. }) => {
                 (StatusCode::CONFLICT, "revision_conflict")
@@ -41,6 +58,17 @@ impl From<Error> for ApiError {
             _ => (StatusCode::INTERNAL_SERVER_ERROR, "server_error"),
         };
         Self::new(status, code, error.to_string())
+    }
+}
+
+impl From<ApiError> for rmcp::ErrorData {
+    fn from(error: ApiError) -> Self {
+        let data = Some(serde_json::json!({"code": error.code}));
+        match error.status {
+            StatusCode::NOT_FOUND => Self::resource_not_found(error.message, data),
+            StatusCode::INTERNAL_SERVER_ERROR => Self::internal_error(error.message, data),
+            _ => Self::invalid_params(error.message, data),
+        }
     }
 }
 

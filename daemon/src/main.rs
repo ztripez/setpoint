@@ -1,3 +1,5 @@
+// @locus component: setpoint.daemon
+
 //! Local Setpoint daemon process entry point.
 use anyhow::{Context, ensure};
 use clap::Parser;
@@ -14,8 +16,15 @@ use tokio::net::TcpListener;
 )]
 struct Args {
     /// Dedicated SQLite database; its parent directory must exist.
+    #[arg(
+        long,
+        required_unless_present = "postgres",
+        conflicts_with = "postgres"
+    )]
+    database: Option<PathBuf>,
+    /// Private file containing the `PostgreSQL` connection URL.
     #[arg(long)]
-    database: PathBuf,
+    postgres: Option<PathBuf>,
     /// Loopback HTTP listener. Port zero requests an available port.
     #[arg(long, default_value = "127.0.0.1:3080")]
     listen: SocketAddr,
@@ -56,9 +65,19 @@ async fn main() -> anyhow::Result<()> {
         .with_env_filter(filter)
         .with_writer(std::io::stderr)
         .init();
-    let daemon = Daemon::open(args.database, args.modules)
+    let daemon = if let Some(path) = args.postgres {
+        let url = tokio::fs::read_to_string(path)
+            .await
+            .context("read PostgreSQL URL file")?;
+        Daemon::open_postgres(url.trim(), args.modules).await
+    } else {
+        Daemon::open(
+            args.database.context("missing SQLite database path")?,
+            args.modules,
+        )
         .await
-        .context("open daemon")?;
+    }
+    .context("open daemon")?;
     let listener = TcpListener::bind(args.listen).await?;
     println!("http://{}", listener.local_addr()?);
     let shutdown = CancellationToken::new();

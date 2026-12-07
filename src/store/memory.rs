@@ -1,3 +1,5 @@
+//! @locus component: setpoint.store
+
 use std::{collections::BTreeMap, sync::Arc};
 
 use async_trait::async_trait;
@@ -125,6 +127,28 @@ impl<S: ResourceSpec> Store<S> for MemoryStore<S> {
             Some(_) => {}
         }
         Ok(after)
+    }
+
+    async fn commit_specs(
+        &self,
+        writes: Vec<super::SpecWrite<S>>,
+    ) -> Result<Vec<Resource<S>>, StoreError> {
+        let mut state = self.state.lock().await;
+        let prepared = super::batch::prepare(writes, |uid| {
+            state
+                .resources
+                .get(&uid)
+                .cloned()
+                .ok_or(StoreError::NotFound(uid))
+        })?;
+        let resources: Vec<_> = prepared.into_iter().map(|(_, resource)| resource).collect();
+        for resource in &resources {
+            state
+                .resources
+                .insert(resource.metadata.uid, resource.clone());
+        }
+        self.notify(WatchEvent::Resync);
+        Ok(resources)
     }
 
     async fn watch(&self) -> Result<Watch, StoreError> {

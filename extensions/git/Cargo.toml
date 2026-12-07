@@ -9,7 +9,7 @@ publish = false
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-setpoint = { path = "../..", features = ["sqlite"] }
+setpoint = { path = "../..", features = ["sqlite", "postgres"] }
 sha2 = "0.10"
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "sync"] }

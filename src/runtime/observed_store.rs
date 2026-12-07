@@ -1,3 +1,5 @@
+//! @locus component: setpoint.runtime
+
 //! Observe a pass's status revisions without changing storage or watch semantics.
 
 use crate::{

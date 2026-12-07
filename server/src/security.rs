@@ -1,10 +1,12 @@
-//! Browser-origin and Host checks for the local mutation API.
+// @locus component: setpoint.server
+
+//! Browser-origin and Host checks for the mutation API.
 
 use super::error::ApiError;
 use crate::registry::Error;
 use axum::{
     extract::{Request, State},
-    http::{StatusCode, Uri, header},
+    http::{StatusCode, Uri, header, uri::Authority},
     middleware::Next,
     response::Response,
 };
@@ -14,13 +16,15 @@ use std::net::{IpAddr, SocketAddr};
 pub(super) struct Policy {
     hosts: [String; 2],
     development_origin: Option<String>,
+    allow_any_host: bool,
 }
 impl Policy {
     pub(super) fn new(
         address: SocketAddr,
         development_origin: Option<String>,
+        allow_any_host: bool,
     ) -> Result<Self, Error> {
-        if !address.ip().is_loopback() {
+        if !address.ip().is_loopback() && !allow_any_host {
             return Err(Error::Invalid(
                 "HTTP server currently requires a loopback listener".into(),
             ));
@@ -49,7 +53,32 @@ impl Policy {
         Ok(Self {
             hosts: [address.to_string(), format!("localhost:{}", address.port())],
             development_origin,
+            allow_any_host,
         })
+    }
+
+    fn permits_host(&self, host: &str) -> bool {
+        if !self.allow_any_host {
+            return self.hosts.iter().any(|allowed| allowed == host);
+        }
+        host.parse::<Authority>().is_ok_and(|authority| {
+            !authority.host().is_empty()
+                && !host.contains(['@', ','])
+                && (authority.host().len() == host.len() || authority.port_u16().is_some())
+        })
+    }
+
+    fn permits_origin(&self, origin: &str, host: &str) -> bool {
+        (self.allow_any_host
+            && origin
+                .strip_prefix("http://")
+                .or_else(|| origin.strip_prefix("https://"))
+                .is_some_and(|authority| authority.eq_ignore_ascii_case(host)))
+            || self
+                .hosts
+                .iter()
+                .any(|host| origin == format!("http://{host}"))
+            || self.development_origin.as_deref() == Some(origin)
     }
 }
 
@@ -63,29 +92,24 @@ pub(super) async fn check(
     let host = request
         .headers()
         .get(header::HOST)
-        .and_then(|value| value.to_str().ok());
-    if host_count != 1
-        || !host.is_some_and(|host| policy.hosts.iter().any(|allowed| allowed == host))
-    {
+        .and_then(|value| value.to_str().ok())
+        .filter(|host| policy.permits_host(host));
+    let Some(host) = host.filter(|_| host_count == 1) else {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "invalid_host",
             "Unrecognized server Host",
         ));
-    }
+    };
     if origin_count > 1 {
         return Err(ApiError::bad_request(
             "multiple Origin headers are not allowed",
         ));
     }
     if let Some(origin) = request.headers().get(header::ORIGIN) {
-        let permitted = origin.to_str().is_ok_and(|origin| {
-            policy
-                .hosts
-                .iter()
-                .any(|host| origin == format!("http://{host}"))
-                || policy.development_origin.as_deref() == Some(origin)
-        });
+        let permitted = origin
+            .to_str()
+            .is_ok_and(|origin| policy.permits_origin(origin, host));
         if !permitted {
             return Err(ApiError::new(
                 StatusCode::FORBIDDEN,

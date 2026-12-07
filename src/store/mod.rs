@@ -1,6 +1,19 @@
+//! @locus component: setpoint.store
+//! @locus depends: setpoint.model
+
 //! Storage contracts and implementations. Every mutation uses optimistic concurrency.
 
+mod batch;
+mod related;
+pub use related::{CommitResult, CommittedBatch, RelatedBatch};
+#[cfg(feature = "postgres")]
+mod postgres;
+#[cfg(all(feature = "sqlite", feature = "postgres"))]
+pub use postgres::MigrationSummary;
+#[cfg(feature = "postgres")]
+pub use postgres::{PostgresDatabase, PostgresOwnership, PostgresStore};
 mod memory;
+pub use batch::SpecWrite;
 mod mutation;
 #[cfg(feature = "sqlite")]
 mod sqlite;
@@ -48,6 +61,10 @@ pub enum StoreError {
     #[cfg(feature = "sqlite")]
     #[error("SQLite failed: {0}")]
     Sqlite(#[from] rusqlite::Error),
+    /// `PostgreSQL` reported a database or connection error.
+    #[cfg(feature = "postgres")]
+    #[error("PostgreSQL failed: {0}")]
+    Postgres(#[from] sqlx::Error),
     /// A database worker panicked or was cancelled.
     #[cfg(feature = "sqlite")]
     #[error("database worker failed: {0}")]
@@ -151,6 +168,40 @@ pub trait Store<S: ResourceSpec>: Send + Sync + 'static {
         expected_revision: u64,
         mutation: Mutation<S>,
     ) -> Result<Option<Resource<S>>, StoreError>;
+    /// Atomically create or replace several resources of this kind, in input order.
+    /// No resource is changed unless every write validates and commits. Watchers
+    /// receive a resync after success. Backends without batch support reject it.
+    /// # Errors
+    /// Returns revision conflicts, missing resources, invalid/unsupported batches,
+    /// serialization failures, or backend errors without a partial commit.
+    async fn commit_specs(
+        &self,
+        _writes: Vec<SpecWrite<S>>,
+    ) -> Result<Vec<Resource<S>>, StoreError> {
+        Err(StoreError::Invalid(
+            "This store does not support atomic spec batches".into(),
+        ))
+    }
+
+    /// Commit primary and companion kinds in one storage transaction.
+    /// Implementations without cross-kind transactions reject companion batches
+    /// before any writes; they never fall back to sequential commits.
+    async fn commit_related(
+        &self,
+        writes: Vec<SpecWrite<S>>,
+        related: Vec<RelatedBatch>,
+    ) -> Result<CommitResult<S>, StoreError> {
+        if !related.is_empty() {
+            return Err(StoreError::Invalid(
+                "This store does not support cross-kind transactions".into(),
+            ));
+        }
+        Ok(CommitResult {
+            primary: self.commit_specs(writes).await?,
+            related: Vec::new(),
+        })
+    }
+
     /// Subscribe before listing to close the snapshot/subscription race.
     /// # Errors
     /// Returns backend failures during subscription.

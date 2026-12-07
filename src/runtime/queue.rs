@@ -1,3 +1,5 @@
+//! @locus component: setpoint.runtime
+
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use tokio::time::Instant;

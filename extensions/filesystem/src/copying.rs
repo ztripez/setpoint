@@ -1,3 +1,5 @@
+// @locus component: setpoint.filesystem
+
 //! Bounded byte-copy work shared by library lifecycles; callers own permission and checkpoints.
 use crate::{
     FileSource, FileStamp,

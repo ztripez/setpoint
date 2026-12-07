@@ -1,0 +1,3 @@
+outcome = "retain"
+conclusion = "PostgreSQL implements the existing store contract. Git publication and the daemon select the backend at startup. Offline migration preserves the original resource, event, and schedule records."
+evidence = ["src/store/postgres.rs", "src/store/postgres/migration.rs", "extensions/git/src/main.rs", "daemon/src/lib.rs", "docs/database-backplane.md"]

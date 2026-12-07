@@ -1,3 +1,5 @@
+// @locus component: setpoint.content
+
 //! Shared status-envelope writes, preserving Setpoint's revision checks.
 
 use chrono::Utc;

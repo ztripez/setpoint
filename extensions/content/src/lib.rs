@@ -1,3 +1,5 @@
+// @locus component: setpoint.content
+
 //! Optional, domain-neutral content controllers built on Setpoint.
 //!
 //! Providers own transport work; applications own suitability and selection policy.

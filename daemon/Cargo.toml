@@ -12,12 +12,12 @@ axum = "0.8.9"
 clap = { version = "4", features = ["derive"] }
 schemars = "1"
 serde = { version = "1", features = ["derive"] }
-setpoint = { path = "..", features = ["sqlite"] }
+setpoint = { path = "..", features = ["sqlite", "postgres"] }
 setpoint-server = { path = "../server" }
 setpoint-module = { path = "../extensions/module" }
 setpoint-wasm = { path = "../extensions/wasm" }
 thiserror = "2"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "net", "signal", "time"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "net", "signal", "time", "fs"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [dev-dependencies]

@@ -1,3 +1,5 @@
+// @locus component: setpoint.selection
+
 //! Provisional candidate evidence and independent recommendation exchange.
 
 use chrono::{DateTime, Utc};

@@ -1,3 +1,5 @@
+// @locus component: setpoint.content
+
 //! Artifact reconciliation through explicitly registered location readers.
 
 use std::{collections::HashMap, sync::Arc};

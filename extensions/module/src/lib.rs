@@ -1,3 +1,6 @@
+// @locus component: setpoint.module
+// @locus depends: setpoint.wasm
+
 //! Canonical local module descriptors and verification shared by builders and hosts.
 use serde::{Deserialize, Serialize};
 use setpoint_wasm::Host;

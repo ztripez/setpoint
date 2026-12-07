@@ -1,3 +1,5 @@
+// @locus component: setpoint.wasm
+
 //! Optional component execution above the Setpoint kernel.
 //!
 //! Components implement `wit/transform.wit`. Each call gets a fresh instance with

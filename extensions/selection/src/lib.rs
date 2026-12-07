@@ -1,3 +1,5 @@
+// @locus component: setpoint.selection
+
 //! Optional explained ranking over revision-tracked Setpoint resource inputs.
 //! Applications supply eligibility and ranking policies; this package never acquires content.
 mod contracts;

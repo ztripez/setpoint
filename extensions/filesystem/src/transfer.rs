@@ -1,3 +1,5 @@
+// @locus component: setpoint.filesystem
+
 //! Byte-level transfer primitives; the caller authorizes and owns staging and destination names.
 use crate::{FileStamp, stamp};
 use sha2::{Digest, Sha256};

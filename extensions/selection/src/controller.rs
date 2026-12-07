@@ -1,3 +1,8 @@
+// @locus component: setpoint.selection
+// @locus depends: setpoint.api
+// @locus depends: setpoint.content
+// @locus depends: setpoint.inputs
+
 //! Independent opinion lifecycle over host-provided dependency reads.
 use crate::contracts::{
     Assessment, Candidate, Eligibility, RankedCandidate, Ranking, RankingStatus,

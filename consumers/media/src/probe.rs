@@ -1,3 +1,5 @@
+// @locus component: setpoint.media
+
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use serde::{Deserialize, Serialize};

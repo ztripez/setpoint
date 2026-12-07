@@ -1,3 +1,5 @@
+// @locus component: setpoint.module_tooling
+
 //! Independent module scaffolding and active-toolchain diagnostics.
 use crate::build::TARGET;
 use anyhow::{Context, ensure};

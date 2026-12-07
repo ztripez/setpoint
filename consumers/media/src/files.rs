@@ -1,3 +1,5 @@
+// @locus component: setpoint.media
+
 use std::path::{Component, Path, PathBuf};
 
 use setpoint::{Resource, ResourceId};

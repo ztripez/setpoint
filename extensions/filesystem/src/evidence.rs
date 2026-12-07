@@ -1,3 +1,5 @@
+// @locus component: setpoint.filesystem
+
 //! Shared local-file observations used by filesystem adapters.
 
 use crate::Error;

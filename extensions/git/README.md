@@ -55,6 +55,11 @@ setpoint-git serve /absolute/runtime/publication.sqlite3 target.json
 setpoint-git submit /absolute/runtime/publication.sqlite3 target.json run-123 < spec.json
 ```
 
+For PostgreSQL, replace the SQLite path with `--postgres /private/postgres-url`
+in both commands. The file contains the connection URL. Continue to run a single
+publisher on the designated Git host. See the
+[database and migration guide](../../docs/database-backplane.md).
+
 Run `serve` under the host's service manager. Repeating `submit` with the same
 key and spec returns the existing resource envelope, including
 `status.data.publication` with the confirmed commit and link when available.

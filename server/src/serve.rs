@@ -1,3 +1,5 @@
+// @locus component: setpoint.server
+
 //! One cancellation/drain contract for applications embedding the shared router.
 use axum::Router;
 use setpoint::CancellationToken;

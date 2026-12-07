@@ -1,3 +1,5 @@
+// @locus component: setpoint.server
+
 //! Loss-aware SSE invalidations; resource reads remain authoritative.
 use crate::{ServerState, error::ApiError};
 use axum::{
@@ -29,7 +31,7 @@ pub(crate) async fn subscribe(
 ) -> Result<impl IntoResponse, ApiError> {
     let Query(selection) = query.map_err(|error| ApiError::bad_request(error.body_text()))?;
     if let Some(kind) = &selection.kind {
-        super::http::resource(&state, kind)?;
+        crate::error::resource(&state.registry, kind)?;
     }
     let mut watches = SelectAll::new();
     for kind in state.registry.kinds().into_iter().filter(|kind| {
@@ -40,7 +42,9 @@ pub(crate) async fn subscribe(
     }) {
         let kind = kind.kind;
         // Install all watchers before sending the initial resync/list hint.
-        let mut watch = super::http::resource(&state, kind)?.watch().await?;
+        let mut watch = crate::error::resource(&state.registry, kind)?
+            .watch()
+            .await?;
         watches.push(
             async_stream::stream! {
                 while let Some(event) = watch.next().await { yield (kind, event); }

@@ -1,3 +1,6 @@
+// @locus component: setpoint.media
+// @locus depends: setpoint.api
+
 //! A local media library using only Setpoint's public resource and controller APIs.
 //!
 //! Run one logical runtime per state directory. Sources remain application-external;

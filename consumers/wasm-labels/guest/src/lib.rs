@@ -1,3 +1,6 @@
+// @locus component: setpoint.label_guest
+// @locus depends: setpoint.wasm
+
 //! Pure media-label policy: consume JSON tags and return a JSON display string.
 use std::{collections::BTreeMap, string::String, vec::Vec};
 

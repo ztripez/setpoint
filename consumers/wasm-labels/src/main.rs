@@ -1,3 +1,6 @@
+// @locus component: setpoint.wasm_labels
+// @locus depends: setpoint.media
+
 //! CLI for persisted component selection, evaluation, and replacement.
 use anyhow::{Context, bail};
 use setpoint::{CancellationToken, Controller, Mutation, ResourceId, Runtime, SqliteStore, Store};

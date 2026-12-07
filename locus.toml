@@ -1,0 +1,244 @@
+[contract]
+map = "architecture.locus"
+sources = [
+  "src/**/*.rs",
+  "server/**/*.rs",
+  "daemon/**/*.rs",
+  "extensions/**/*.rs",
+  "extensions/**/*.wit",
+  "consumers/**/*.rs",
+  "examples/**/*.rs",
+  "tools/**/*.rs",
+  "scripts/*.sh",
+  "tests/**/*.rs",
+]
+
+[contract.exclusions]
+"**/tests/**" = "Integration tests exercise architecture across component boundaries."
+"**/tests.rs" = "Unit test module, outside the implementation dependency map."
+"**/*_tests.rs" = "Unit test module, outside the implementation dependency map."
+"extensions/wasm/wit/transform.wit" = "The scaffolder copies this ABI file verbatim. Its owner is attributed in the WASM host source."
+"tools/cargo-setpoint/templates/lib.rs" = "The scaffolder copies this guest template verbatim into projects with their own component IDs."
+
+[observation]
+rust_entry = "src/lib.rs"
+
+[dependency_coverage]
+status = "partial"
+scope = "Core reconciliation and storage plus first-party workspace integration points in maintained implementation, guest, example, and tool source."
+
+[[rules]]
+kind = "allow_only_dependencies"
+from_boundary = "kernel"
+allowed_boundaries = []
+reason = "The embeddable kernel provides model, store, and runtime; transport, hosts, and application policy are composed above it."
+
+[[dependency]]
+from = "setpoint.api"
+to = "setpoint.model"
+origin = "observed"
+endorsement = "unreviewed"
+
+[[dependency]]
+from = "setpoint.api"
+to = "setpoint.runtime"
+origin = "observed"
+endorsement = "unreviewed"
+
+[[dependency]]
+from = "setpoint.api"
+to = "setpoint.store"
+origin = "observed"
+endorsement = "unreviewed"
+
+[[dependency]]
+from = "setpoint.content"
+to = "setpoint.api"
+origin = "observed"
+endorsement = "unreviewed"
+
+[[dependency]]
+from = "setpoint.daemon"
+to = "setpoint.api"
+origin = "observed"
+endorsement = "unreviewed"
+
+[[dependency]]
+from = "setpoint.daemon"
+to = "setpoint.module"
+origin = "observed"
+endorsement = "unreviewed"
+
+[[dependency]]
+from = "setpoint.daemon"
+to = "setpoint.server"
+origin = "observed"
+endorsement = "unreviewed"
+
+[[dependency]]
+from = "setpoint.daemon"
+to = "setpoint.wasm"
+origin = "observed"
+endorsement = "unreviewed"
+
+[[dependency]]
+from = "setpoint.examples"
+to = "setpoint.api"
+origin = "observed"
+endorsement = "unreviewed"
+
+[[dependency]]
+from = "setpoint.filesystem"
+to = "setpoint.api"
+origin = "observed"
+endorsement = "unreviewed"
+
+[[dependency]]
+from = "setpoint.git"
+to = "setpoint.api"
+origin = "observed"
+endorsement = "unreviewed"
+
+[[dependency]]
+from = "setpoint.inputs"
+to = "setpoint.api"
+origin = "observed"
+endorsement = "unreviewed"
+
+[[dependency]]
+from = "setpoint.label_guest"
+to = "setpoint.wasm"
+origin = "observed"
+endorsement = "unreviewed"
+
+[[dependency]]
+from = "setpoint.media"
+to = "setpoint.api"
+origin = "observed"
+endorsement = "unreviewed"
+
+[[dependency]]
+from = "setpoint.module"
+to = "setpoint.wasm"
+origin = "observed"
+endorsement = "unreviewed"
+
+[[dependency]]
+from = "setpoint.module_tooling"
+to = "setpoint.module"
+origin = "observed"
+endorsement = "unreviewed"
+
+[[dependency]]
+from = "setpoint.module_tooling"
+to = "setpoint.wasm"
+origin = "observed"
+endorsement = "unreviewed"
+
+[[dependency]]
+from = "setpoint.publication"
+to = "setpoint.api"
+origin = "observed"
+endorsement = "unreviewed"
+
+[[dependency]]
+from = "setpoint.publication"
+to = "setpoint.filesystem"
+origin = "observed"
+endorsement = "unreviewed"
+
+[[dependency]]
+from = "setpoint.reference_build"
+to = "setpoint.label_guest"
+origin = "observed"
+endorsement = "unreviewed"
+
+[[dependency]]
+from = "setpoint.reference_build"
+to = "setpoint.module_tooling"
+origin = "observed"
+endorsement = "unreviewed"
+
+[[dependency]]
+from = "setpoint.runtime"
+to = "setpoint.model"
+origin = "observed"
+endorsement = "unreviewed"
+
+[[dependency]]
+from = "setpoint.runtime"
+to = "setpoint.store"
+origin = "observed"
+endorsement = "unreviewed"
+
+[[dependency]]
+from = "setpoint.selection"
+to = "setpoint.api"
+origin = "observed"
+endorsement = "unreviewed"
+
+[[dependency]]
+from = "setpoint.selection"
+to = "setpoint.content"
+origin = "observed"
+endorsement = "unreviewed"
+
+[[dependency]]
+from = "setpoint.selection"
+to = "setpoint.inputs"
+origin = "observed"
+endorsement = "unreviewed"
+
+[[dependency]]
+from = "setpoint.server"
+to = "setpoint.api"
+origin = "observed"
+endorsement = "unreviewed"
+
+[[dependency]]
+from = "setpoint.server"
+to = "setpoint.inputs"
+origin = "observed"
+endorsement = "unreviewed"
+
+[[dependency]]
+from = "setpoint.snapshot"
+to = "setpoint.api"
+origin = "observed"
+endorsement = "unreviewed"
+
+[[dependency]]
+from = "setpoint.snapshot"
+to = "setpoint.content"
+origin = "observed"
+endorsement = "unreviewed"
+
+[[dependency]]
+from = "setpoint.storage_migration"
+to = "setpoint.api"
+origin = "observed"
+endorsement = "unreviewed"
+
+[[dependency]]
+from = "setpoint.store"
+to = "setpoint.model"
+origin = "observed"
+endorsement = "unreviewed"
+
+[[dependency]]
+from = "setpoint.wasm_labels"
+to = "setpoint.api"
+origin = "observed"
+endorsement = "unreviewed"
+
+[[dependency]]
+from = "setpoint.wasm_labels"
+to = "setpoint.media"
+origin = "observed"
+endorsement = "unreviewed"
+
+[[dependency]]
+from = "setpoint.wasm_labels"
+to = "setpoint.wasm"
+origin = "observed"
+endorsement = "unreviewed"

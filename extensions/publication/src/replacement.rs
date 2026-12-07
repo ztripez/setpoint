@@ -1,3 +1,5 @@
+// @locus component: setpoint.publication
+
 //! Explicit retained replacement in trusted directories. This module never selects a predecessor.
 use setpoint_filesystem::{
     FileStamp,

@@ -1,3 +1,6 @@
+// @locus component: setpoint.module_tooling
+// @locus depends: setpoint.module
+
 //! Atomic publication of validated local module bundles.
 use crate::{Executor, build::Prepared};
 use anyhow::{Context, ensure};

@@ -1,3 +1,5 @@
+// @locus component: setpoint.module_tooling
+
 //! Cargo-driven artifact discovery and component encoding.
 use anyhow::{Context, ensure};
 use cargo_metadata::{CrateType, Message, MetadataCommand};

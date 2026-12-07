@@ -4,6 +4,46 @@ Setpoint is an embeddable Rust control plane for desired state, observed state, 
 
 This is the 0.1 MVP implementation of the [original design draft](docs/design-draft.md). It has no Kubernetes dependency. It is one crate with separate modules and an optional `sqlite` feature. Publishing is disabled pending a release and license decision.
 
+## Architecture map
+
+Run `locus` from the workspace root for the [architecture map](architecture.locus).
+`locus context setpoint.runtime --brief` shows the runtime's responsibilities and constraints.
+`locus check` checks source attribution, declared relationships, and the kernel
+boundary. The scope covers the maintained implementation, example, guest, and
+tool source. Test harnesses and scaffold inputs copied verbatim into generated
+modules are explicitly excluded in [locus.toml](locus.toml).
+
+The [controller runner](src/runtime/controller.rs) subscribes before recovery,
+rereads the resource before invoking the reconciler, and saves the next schedule
+through the store. [Memory](src/store/memory.rs) and [SQLite](src/store/sqlite.rs)
+apply the [same lifecycle and revision rules](src/store/mutation.rs) within their
+own atomic write boundaries. The [server](server/src/registry.rs) delegates
+resource writes to a registered typed store after admission. The
+[daemon](daemon/src/lib.rs) composes that server with a controller for pinned WASM
+invocations.
+
+`locus observe` examines supported references from the core crate root. It skips
+conditional modules and cannot follow re-export chains. The wider workspace
+relationships were traced in source.
+
+On a new checkout under `/mnt/code`, create a per-checkout state directory on a
+filesystem with available space and point `.locus` to it before the first
+`locus work` call. For example, with an existing userspace state directory on a
+filesystem outside `/mnt/code`:
+
+```sh
+setpoint_locus_state=$(mktemp -d "${XDG_STATE_HOME:-$HOME/.local/state}/setpoint-locus.XXXXXXXX")
+ln -sT "$setpoint_locus_state" .locus
+locus work onboard --onboarding --intent "Establish the Setpoint architecture baseline"
+locus context setpoint.runtime --work onboard --brief
+locus check --complete onboard --feedback docs/locus-onboarding.toml
+```
+
+## Database backends
+
+Setpoint hosts can use SQLite or `PostgreSQL` for durable resource state, history, and
+retry schedules. See the [database setup and migration guide](docs/database-backplane.md).
+
 ## What is implemented
 
 - Typed specs and status payloads, UUID identities, conditions, and structured events.
@@ -243,9 +283,10 @@ cargo run --locked -p setpoint-daemon -- \
 The [daemon guide](daemon/README.md) includes a complete scaffold/build/run example,
 API requests, revision handling, SSE resynchronization, and restart behavior.
 The shared [`setpoint-server` library](server/README.md) exposes existing typed
-application stores, async admission, and optional frontend hosting. ARR and the
-WASM daemon use the same REST/SSE implementation; the kernel remains independent
-of HTTP and WASM.
+application stores, async admission, optional frontend hosting, and a built-in
+[`/mcp` endpoint](server/README.md#mcp-endpoint) for discovery, resource CRUD, and
+history. MCP tools and REST share the same registered stores and admission rules.
+The kernel remains independent of HTTP, MCP, and WASM.
 
 ## WASM extension consumer
 

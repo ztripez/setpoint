@@ -1,7 +1,8 @@
-# Setpoint REST/SSE daemon
+# Setpoint REST, SSE, and MCP daemon
 
-`setpoint-daemon` runs a local SQLite-backed controller and exposes desired-state
-operations and observations over HTTP. Its initial resource kind is
+`setpoint-daemon` runs a local controller backed by SQLite or PostgreSQL and exposes desired-state
+operations and observations over HTTP, including the built-in `/mcp` endpoint.
+Its initial resource kind is
 `setpoint/Invocation.v1alpha1`: a durable, pure invocation of an explicitly
 configured WASM module. The generic HTTP registry can also expose application
 stores through the library API. HTTP and module execution remain outside the kernel.
@@ -29,6 +30,13 @@ must exist. Module aliases can be repeated with additional `--module alias=bundl
 arguments; duplicate or empty aliases fail startup. An empty catalog permits
 inspection of existing state but cannot admit new invocations.
 
+An MCP client can connect to `http://127.0.0.1:3080/mcp` on this same listener.
+The shared server exposes kind/schema discovery, resource CRUD, and history tools
+over the daemon's admitted invocation store. Writes retain the revision, digest,
+and module-admission rules used by REST. See the
+[MCP endpoint contract](../server/README.md#mcp-endpoint) for tool names and arguments.
+The module catalog remains available at `/api/v1/modules`; it is not an MCP tool.
+
 In another terminal:
 
 ```sh
@@ -49,7 +57,17 @@ older observed generation is stale, including a previous `ready` result after a
 spec edit. A failing attempt is `blocked` with its diagnostic and durable retries.
 An unchanged failure does not append duplicate history on each retry.
 
+## PostgreSQL
+
+Use `--postgres /private/postgres-url` in place of `--database`. The latter
+continues to select SQLite. See the [database guide](../docs/database-backplane.md)
+for connection setup and offline migration.
+
 ## Shared HTTP contract
+
+The module catalog is available through `GET /api/v1/modules` and the
+`setpoint_modules` MCP tool. Native MCP resource templates also expose invocation
+reads through the same resource registry used by REST.
 
 The daemon uses [`setpoint-server`](../server/README.md) for REST, SSE, admission,
 activity history, browser protection, and shutdown. The same implementation hosts
@@ -83,12 +101,13 @@ clock, or store capabilities. The host bounds execution fuel, memory, and concur
 calls; details are in [the execution limits](../consumers/wasm-labels/README.md#execution-limits). CPU-heavy
 compilation/execution and database/filesystem operations run off async workers.
 
-Use a dedicated local database. An advisory `<database>.daemon.lock` prevents two
+For SQLite, an advisory `<database>.daemon.lock` prevents two
 daemon processes from owning the same canonical database path. Keep that sidecar
 in place while a process is running. This is local process coordination, not a
 distributed lease; other applications must not run controllers against this database
 or bypass ownership through hard-link aliases. Lock files remain after shutdown,
-but the operating system releases the lock on exit or process death.
+but the operating system releases the lock on exit or process death. The PostgreSQL
+host holds a named ownership lock on a dedicated database session.
 
 Ctrl-C and SIGTERM stop HTTP admission and SSE, then drain active requests and
 reconciliations with a ten-second deadline. A serving/runtime failure stops its peer
